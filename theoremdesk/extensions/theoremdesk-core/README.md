@@ -36,6 +36,40 @@ Every step also works without the AI: the plan falls back to your brief's main t
 
 On a laptop with integrated graphics, a run takes 5 to 7 minutes, most of it the relevance ratings. The AI steps use the model chosen for the agent: TheoremDesk Local, or an API.
 
+## Draft the Paper (from PaperOrchestra)
+
+**TheoremDesk: Draft the Paper** writes a first draft of the project's paper in stages, each saved in `.theoremdesk/draft/` for you to check and edit before the next. It adapts the pipeline of Google Research's [PaperOrchestra](https://github.com/google-research/paper-orchestra) (Apache-2.0; see `NOTICE`) to mathematics and physics, and uses TheoremDesk's own pieces throughout: its literature sources, Library, models, LaTeX, Python and Lean checks. Nothing of PaperOrchestra's is bundled.
+
+Phase 1, available now:
+
+1. **Materials** (`materials.md`): what the paper can be written from, each with an ID the later stages must refer to:
+   - the research brief (from the wizard, the README or the abstract);
+   - your notes (`.theoremdesk/draft/notes.md`);
+   - the Lean theorems and lemmas, each marked proven or not yet proven (a proof with `sorry` or `admit` is not a proof);
+   - notebook outputs and `manuscript/generated/` results;
+   - the bibliography.
+2. **The outline** (`outline.md`, `outline.json`): sections with their points, every result the paper states with how it's supported (proven in Lean, computed, numerical, cited, argued, conjectured), the literature to search for, and the figures. TheoremDesk's checks then:
+   - drop references to materials that don't exist;
+   - mark a result "proven in Lean" only if a Lean proof without `sorry` states it, downgrading claims that aren't;
+   - credit complete Lean proofs as proven;
+   - remove papers your materials never name;
+   - clean the search phrases.
+
+   Everything corrected is listed at the end of the outline.
+
+Next phases: the literature (the outline's searches, on TheoremDesk's sources), the sections one at a time into your manuscript as diffs you review, a review-and-revise loop that keeps a revision only if it scores better, and plots.
+
+**Models.** Drafting works with TheoremDesk Local (Qwen3.5-9B): the outline takes a few minutes on a laptop. But writing a paper takes hours on a laptop, and a small model's prose and arguments are noticeably weaker. So when the local model is selected, TheoremDesk strongly recommends connecting Claude or ChatGPT first (`theoremdesk.draft.model`):
+
+| Choice | How | Notes |
+|---|---|---|
+| Your Claude plan | Claude Code (`claude -p`) | Tools switched off (`--tools ""`), answers checked against a JSON schema (`--json-schema`), nothing saved |
+| Your ChatGPT plan | Codex (`codex exec`) | Read-only sandbox, `--output-schema`, ephemeral |
+| An API key | The agent's model: OpenAI, Anthropic or any OpenAI-compatible API | Chosen with the Agent's Model button |
+| TheoremDesk Local | The bundled Qwen3.5-9B | Offline and free; slower and weaker |
+
+Claude Code and Codex only answer: they can't change files or run commands for TheoremDesk. On Windows, an npm-installed agent's `.cmd` wrapper is read and its program run directly, so arguments such as JSON schemas pass exactly. `theoremdesk.draft.mode` switches the outline's instructions to machine-learning papers. That mode works, but only the mathematics and physics mode is quality-tested.
+
 ## Verifying proofs with several kernels
 
 Lean files get a **Run** button with a dropdown. VS Code remembers the mode you last used:

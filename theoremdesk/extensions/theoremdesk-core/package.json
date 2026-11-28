@@ -243,6 +243,18 @@
 				"title": "New Project Wizard...",
 				"category": "TheoremDesk",
 				"icon": "$(wand)"
+			},
+			{
+				"command": "theoremdesk.draft.start",
+				"title": "Draft the Paper...",
+				"category": "TheoremDesk",
+				"icon": "$(edit)"
+			},
+			{
+				"command": "theoremdesk.draft.outline",
+				"title": "Draft the Paper: Write the Outline",
+				"category": "TheoremDesk",
+				"icon": "$(list-tree)"
 			}
 		],
 		"viewsContainers": {
@@ -705,6 +717,39 @@
 					"type": "boolean",
 					"default": true,
 					"markdownDescription": "Open the **New Project Wizard** when TheoremDesk starts without a folder open."
+				},
+				"theoremdesk.draft.model": {
+					"type": "string",
+					"enum": [
+						"agent",
+						"claude-code",
+						"codex"
+					],
+					"enumDescriptions": [
+						"The agent's model (TheoremDesk Local, or an API chosen with the Agent's Model button)",
+						"Claude, with your Claude plan, through Claude Code",
+						"ChatGPT, with your ChatGPT plan, through Codex"
+					],
+					"default": "agent",
+					"markdownDescription": "The model **Draft the Paper** uses. Claude or ChatGPT write far better drafts than the local model."
+				},
+				"theoremdesk.draft.cliModel": {
+					"type": "string",
+					"default": "",
+					"markdownDescription": "For Claude Code or Codex: a specific model to use (for example `opus` or `sonnet` for Claude Code). Empty: the tool's default."
+				},
+				"theoremdesk.draft.mode": {
+					"type": "string",
+					"enum": [
+						"math-physics",
+						"ml"
+					],
+					"enumDescriptions": [
+						"Mathematics and physics papers: results with how each is supported (proven in Lean, computed, numerical)",
+						"Machine-learning papers: method, experiments, results"
+					],
+					"default": "math-physics",
+					"markdownDescription": "The kind of paper **Draft the Paper** plans."
 				}
 			}
 		}

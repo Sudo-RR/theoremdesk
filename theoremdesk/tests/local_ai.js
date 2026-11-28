@@ -73,7 +73,7 @@ async function main() {
 	let chat;
 	try {
 		const t = Date.now();
-		chat = await LlamaServer.start(ai.server, 'chat', ai.chat, { contextTokens: 8192 });
+		chat = await LlamaServer.start(ai.server, 'chat', ai.chat, { contextTokens: 16384 });
 		step('the agent model loads', true, `${((Date.now() - t) / 1000).toFixed(1)} s on ${chat.backend()}`);
 		const client = chat.client();
 
@@ -175,6 +175,32 @@ async function main() {
 			step('the wizard writes a project whose manuscript compiles with its reading list', fs2.existsSync(path.join(cwd, 'main.pdf')) && bbl.includes(written.keys[0]?.key ?? '(none)') && undefinedRefs === 0, `${written.files.length} files; key ${written.keys[0]?.key}; ${undefinedRefs} undefined citations`);
 		} finally {
 			fs2.rmSync(base, { recursive: true, force: true });
+		}
+
+		// Draft the Paper, phase 1: materials and an outline of the reference
+		// project (its notebooks already run by the offline test).
+		if (pdf) {
+			const D = require(path.join(out, 'draft', 'materials.js'));
+			const OL = require(path.join(out, 'draft', 'outline.js'));
+			const project = path.dirname(path.dirname(pdf));
+			const materials = D.gatherMaterials(project);
+			const t4 = Date.now();
+			const { outline, corrections } = await OL.generateOutline(client, materials);
+			const ids = new Set(materials.items.map((i) => i.id));
+			const sorry = materials.items.filter((i) => i.kind === 'theorem' && !i.proven).map((i) => i.leanName);
+			// Every number the outline states must be one in the materials (by value, whatever the format).
+			const numbers = (s) => (s.match(/-?\d+(?:\.\d+)?(?:\s*(?:e|E|\\times\s*10\^\{?|×\s*10\^?)\s*-?\d+\}?)?/g) || []).map((n) => Number(n.replace(/\s*(?:\\times\s*10\^\{?|×\s*10\^?)\s*(-?\d+)\}?/, 'e$1'))).filter((n) => Number.isFinite(n) && Math.abs(n) > 0 && (Math.abs(n) < 1e-3 || !Number.isInteger(n)));
+			const known = numbers(materials.items.map((i) => i.text).join(' '));
+			const stated = outline.results.flatMap((r) => numbers(r.statement));
+			const unknown = stated.filter((n) => !known.some((k) => Math.abs(k - n) <= Math.abs(n) * 0.05));
+			step(
+				'Draft the Paper: an outline of the reference project, faithful to its materials (local model)',
+				outline.sections.length >= 3 &&
+					!outline.results.some((r) => r.evidence === 'proven_in_lean' && sorry.includes(r.lean_name)) &&
+					outline.results.every((r) => r.materials.every((m) => ids.has(m))) &&
+					unknown.length === 0,
+				`${((Date.now() - t4) / 1000).toFixed(0)} s; ${outline.sections.length} sections (${outline.sections.map((s) => s.title).join(' | ')}); ${outline.results.length} results (${outline.results.map((r) => `${r.label}: ${r.evidence}`).join(', ')}); numbers stated ${stated.length}, not in the materials ${unknown.length ? unknown.join(', ') : 'none'}; ${corrections.length} corrections`,
+			);
 		}
 	} catch (error) {
 		step('the agent model loads', false, String(error.message || error));

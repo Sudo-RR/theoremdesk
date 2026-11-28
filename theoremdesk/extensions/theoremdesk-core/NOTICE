@@ -1,0 +1,37 @@
+TheoremDesk core extension
+Copyright TheoremDesk contributors
+
+This extension includes work adapted from third-party projects:
+
+------------------------------------------------------------------------
+PaperOrchestra
+https://github.com/google-research/paper-orchestra
+Copyright 2026 Google LLC
+Licensed under the Apache License, Version 2.0
+(https://www.apache.org/licenses/LICENSE-2.0)
+
+Yiwen Song, Yale Song, Tomas Pfister, Jinsung Yoon. "PaperOrchestra: A
+Multi-Agent Framework for Automated AI Research Paper Writing."
+arXiv:2604.05018 (2026).
+
+Adapted in src/draft/ (Draft the Paper): the pipeline's design (materials,
+outline, literature review, section writing, review-based refinement) and
+the outline agent's instructions, read at commit d9bae99 (15 Nov 2026).
+
+Changes from the original: rewritten in TypeScript inside TheoremDesk; the
+inputs (idea.md, experimental_log.md) replaced by materials gathered from
+the project (research brief, notes, Lean results with their proof status,
+notebook outputs, generated results, the bibliography); the instructions
+rewritten for mathematics and physics papers, with a results plan saying
+how each result is supported, and checks that drop references to missing
+materials, claims of Lean proofs that aren't complete, and papers the
+materials don't name; answers constrained by a JSON schema; models through
+TheoremDesk (its local model, an API, or Claude Code or Codex); literature
+search through TheoremDesk's sources instead of Google Search and Semantic
+Scholar. No code or dependencies of PaperOrchestra are included.
+------------------------------------------------------------------------
+
+KaTeX (media/katex/, copied at build time)
+https://katex.org
+Copyright (c) 2013-2020 Khan Academy and other contributors
+Licensed under the MIT License (see media/katex/LICENSE).

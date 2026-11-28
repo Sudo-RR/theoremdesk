@@ -11,6 +11,7 @@ import { AgentView } from './agentView';
 import { LibraryView } from './libraryView';
 import { openCliAgent, Providers } from './providers';
 import { finishWizard, StartupWizard } from './wizardView';
+import { DraftCommands } from './draftCommands';
 import { LocalAiService } from './localAiService';
 import { VerificationView } from './verify';
 
@@ -133,6 +134,7 @@ export function activate(context: vscode.ExtensionContext): { testing: object } 
 
 	// The research agent.
 	const providers = new Providers(context, localAi);
+	const draft = new DraftCommands(providers);
 	const agent = new AgentView(context, localAi, providers, () => lib.libraryStore());
 	context.subscriptions.push(
 		agent,
@@ -143,6 +145,8 @@ export function activate(context: vscode.ExtensionContext): { testing: object } 
 		vscode.commands.registerCommand('theoremdesk.agent.openCodex', () => openCliAgent(context, 'codex')),
 		vscode.commands.registerCommand('theoremdesk.agent.openClaudeCode', () => openCliAgent(context, 'claude')),
 		vscode.commands.registerCommand('theoremdesk.newProjectWizard', () => StartupWizard.open(context, localAi, providers)),
+		vscode.commands.registerCommand('theoremdesk.draft.start', () => draft.start()),
+		vscode.commands.registerCommand('theoremdesk.draft.outline', () => draft.outline()),
 	);
 	// A project the wizard just created: show it, fill the library, offer the agent's first task.
 	void finishWizard(context, lib, agent);

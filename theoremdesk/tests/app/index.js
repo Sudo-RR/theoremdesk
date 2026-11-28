@@ -33,7 +33,7 @@ exports.run = async function run() {
 		}
 
 		const commands = await vscode.commands.getCommands(true);
-		const wanted = ['theoremdesk.agent.ask', 'theoremdesk.agent.chooseModel', 'theoremdesk.library.ask', 'theoremdesk.library.addPdf', 'theoremdesk.ai.status', 'theoremdesk.literature.search'];
+		const wanted = ['theoremdesk.agent.ask', 'theoremdesk.agent.chooseModel', 'theoremdesk.draft.start', 'theoremdesk.draft.outline', 'theoremdesk.library.ask', 'theoremdesk.library.addPdf', 'theoremdesk.ai.status', 'theoremdesk.literature.search'];
 		const missing = wanted.filter((c) => !commands.includes(c));
 		step('agent, library and AI commands are registered', missing.length === 0, missing.length ? `missing ${missing.join(', ')}` : wanted.join(', '));
 
@@ -83,6 +83,8 @@ exports.run = async function run() {
 		}
 
 		save('asking the agent');
+		// A fresh chat: earlier runs' chats are saved with the project and would carry over.
+		await vscode.commands.executeCommand('theoremdesk.agent.newChat');
 		const t = Date.now();
 		const answer = await vscode.commands.executeCommand(
 			'theoremdesk.agent.ask',

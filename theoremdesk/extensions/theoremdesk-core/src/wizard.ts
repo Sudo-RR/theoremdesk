@@ -298,25 +298,36 @@ export function searchPlanSchema(field: Field) {
 	};
 }
 
+/** A search phrase without operators or quotes, which some sources would misread. */
+export function cleanQuery(q: string): string {
+	return q.replace(/["()]|\b(AND|OR|NOT)\b/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * Whether `text` mentions the work `name` (most of its words appear in it),
+ * so a model can't add papers the author never named.
+ */
+export function mentionedIn(text: string, name: string): boolean {
+	const words = (s: string) => s.toLowerCase().match(/[a-z0-9]{4,}/g) ?? [];
+	const known = new Set(words(text));
+	const ws = words(name);
+	return ws.length > 0 && ws.filter((x) => known.has(x)).length / ws.length >= 0.6;
+}
+
 export function validatePlan(v: unknown, field: Field, brief: string): SearchPlan {
 	const o = v as Record<string, unknown>;
 	if (!o || !isStr(o.title)) {
 		throw new Error('it needs a title');
 	}
 	const queries = (Array.isArray(o.queries) ? o.queries : [])
-		.map((q) => ({ query: isStr(q?.query) ? q.query.replace(/["()]|\b(AND|OR|NOT)\b/g, ' ').replace(/\s+/g, ' ').trim() : '', purpose: isStr(q?.purpose) ? q.purpose.trim() : '' }))
+		.map((q) => ({ query: isStr(q?.query) ? cleanQuery(q.query) : '', purpose: isStr(q?.purpose) ? q.purpose.trim() : '' }))
 		.filter((q) => q.query.split(' ').length >= 1 && q.query.length >= 3)
 		.slice(0, 5);
 	if (queries.length === 0) {
 		throw new Error('it needs at least one search query');
 	}
 	// Named works must actually appear in the brief: drop anything the model made up.
-	const words = (s: string) => (s.toLowerCase().match(/[a-z0-9]{4,}/g) ?? []);
-	const briefWords = new Set(words(brief));
-	const namedWorks = strings(o.named_works, 10).filter((w) => {
-		const ws = words(w);
-		return ws.length > 0 && ws.filter((x) => briefWords.has(x)).length / ws.length >= 0.6;
-	});
+	const namedWorks = strings(o.named_works, 10).filter((w) => mentionedIn(brief, w));
 	return {
 		title: o.title.trim().split(/\s+/).slice(0, 16).join(' '),
 		keywords: strings(o.keywords, 8),

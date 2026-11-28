@@ -78,20 +78,15 @@ test('the client speaks OpenAI chat (with tools) and embeddings', async () => {
 			if (req.url === '/v1/embeddings') {
 				res.end(JSON.stringify({ data: [{ index: 1, embedding: [0, 2] }, { index: 0, embedding: [3, 4] }] }));
 			} else if (req.url === '/v1/chat/completions') {
-				res.end(
-					JSON.stringify({
-						choices: [
-							{
-								message: {
-									content: '<think>hmm</think>\nLet me search.',
-									tool_calls: [{ id: 'c1', type: 'function', function: { name: 'search_literature', arguments: '{"query":"large N"}' } }],
-								},
-								finish_reason: 'tool_calls',
-							},
-						],
-						usage: { prompt_tokens: 10, completion_tokens: 5 },
-					}),
-				);
+				// Answers stream, as llama-server and the APIs do.
+				assert.equal(JSON.parse(body).stream, true);
+				const events = [
+					{ choices: [{ delta: { content: '<think>hmm</think>\nLet me search.' } }] },
+					{ choices: [{ delta: { tool_calls: [{ index: 0, id: 'c1', function: { name: 'search_literature', arguments: '{"query":"large N"}' } }] }, finish_reason: 'tool_calls' }] },
+					{ choices: [], usage: { prompt_tokens: 10, completion_tokens: 5 } },
+				];
+				res.setHeader('Content-Type', 'text/event-stream');
+				res.end(events.map((e) => `data: ${JSON.stringify(e)}\n\n`).join('') + 'data: [DONE]\n\n');
 			} else {
 				res.statusCode = 404;
 				res.end('{"error":"no"}');

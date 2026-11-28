@@ -523,20 +523,13 @@ export class OpenAiClient {
 		return JSON.parse(text) as T;
 	}
 
-	async chat(messages: ChatMessage[], options: ChatOptions = {}): Promise<ChatReply> {
-		const body = this.body(messages, options);
-		const reply = await this.post<{
-			choices: { message: { content: string | null; reasoning_content?: string; tool_calls?: ToolCall[] }; finish_reason: string }[];
-			usage?: ChatReply['usage'];
-		}>('/chat/completions', body, options.signal);
-		const choice = reply.choices[0];
-		return {
-			content: stripThinking(choice.message.content ?? ''),
-			reasoning: choice.message.reasoning_content,
-			toolCalls: choice.message.tool_calls ?? [],
-			finishReason: choice.finish_reason,
-			usage: reply.usage,
-		};
+	/**
+	 * Chat, returning the whole answer. Streamed underneath: a long answer from
+	 * a slow model would otherwise send no response headers for minutes, and
+	 * Node's fetch gives up after five.
+	 */
+	chat(messages: ChatMessage[], options: ChatOptions = {}): Promise<ChatReply> {
+		return this.chatStream(messages, options, () => undefined);
 	}
 
 	async embed(texts: string[], signal?: AbortSignal): Promise<Float32Array[]> {
