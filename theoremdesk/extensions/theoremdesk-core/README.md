@@ -40,7 +40,7 @@ On a laptop with integrated graphics, a run takes 5 to 7 minutes, most of it the
 
 **TheoremDesk: Draft the Paper** writes a first draft of the project's paper in stages, each saved in `.theoremdesk/draft/` for you to check and edit before the next. It adapts the pipeline of Google Research's [PaperOrchestra](https://github.com/google-research/paper-orchestra) (Apache-2.0; see `NOTICE`) to mathematics and physics, and uses TheoremDesk's own pieces throughout: its literature sources, Library, models, LaTeX, Python and Lean checks. Nothing of PaperOrchestra's is bundled.
 
-Phase 1, available now:
+Available now:
 
 1. **Materials** (`materials.md`): what the paper can be written from, each with an ID the later stages must refer to:
    - the research brief (from the wizard, the README or the abstract);
@@ -57,7 +57,16 @@ Phase 1, available now:
 
    Everything corrected is listed at the end of the outline.
 
-Next phases: the literature (the outline's searches, on TheoremDesk's sources), the sections one at a time into your manuscript as diffs you review, a review-and-revise loop that keeps a revision only if it scores better, and plots.
+3. **The literature** (**Find the Literature**; `literature.md`, `citations.json`): the outline's searches run on TheoremDesk's sources, the ones suited to the project's field when the wizard made it, in groups: the introduction's foundations, then each cluster of related work.
+   - **Ranking:** each group's results are ranked by meaning against what the group is for, and the model rates the 8 closest from 0 to 3 with a reason. Those rated 2 or 3 are proposed, up to 6 per group, and no paper appears in two groups.
+   - **Named papers:** papers your materials name are looked up directly. Those not found are listed for you to add.
+   - **Your existing papers:** papers already in the bibliography stay on the list.
+   - **Cutoff:** `theoremdesk.draft.cutoffYear` leaves out newer papers.
+   - **Review and apply:** you tick the papers you want in a list grouped by section. They then go into the manuscript's `.bib`, using INSPIRE's own entry where it has one and never adding a paper twice. `citations.json` records each paper's key, its abstract, and what it's cited for, for the writing stage. Optionally the papers are also read into the Library.
+
+   Every paper on the list is a record a literature source returned, never one a model recalled. PaperOrchestra found papers through Gemini with Google Search and checked them with Semantic Scholar; TheoremDesk's sources do both here, so no Google or Semantic Scholar key is needed.
+
+Next phases: the sections one at a time into your manuscript as diffs you review, a review-and-revise loop that keeps a revision only if it scores better, and plots.
 
 **Models.** Drafting works with TheoremDesk Local (Qwen3.5-9B): the outline takes a few minutes on a laptop. But writing a paper takes hours on a laptop, and a small model's prose and arguments are noticeably weaker. So when the local model is selected, TheoremDesk strongly recommends connecting Claude or ChatGPT first (`theoremdesk.draft.model`):
 

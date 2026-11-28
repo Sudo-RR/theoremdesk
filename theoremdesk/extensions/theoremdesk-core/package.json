@@ -255,6 +255,12 @@
 				"title": "Draft the Paper: Write the Outline",
 				"category": "TheoremDesk",
 				"icon": "$(list-tree)"
+			},
+			{
+				"command": "theoremdesk.draft.literature",
+				"title": "Draft the Paper: Find the Literature",
+				"category": "TheoremDesk",
+				"icon": "$(book)"
 			}
 		],
 		"viewsContainers": {
@@ -750,6 +756,12 @@
 					],
 					"default": "math-physics",
 					"markdownDescription": "The kind of paper **Draft the Paper** plans."
+				},
+				"theoremdesk.draft.cutoffYear": {
+					"type": "number",
+					"default": 0,
+					"minimum": 0,
+					"markdownDescription": "**Draft the Paper** leaves out papers published after this year (0: no limit)."
 				}
 			}
 		}
