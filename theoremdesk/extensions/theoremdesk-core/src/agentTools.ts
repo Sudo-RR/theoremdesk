@@ -359,7 +359,9 @@ export function createAgentTools(ctx: AgentToolContext): AgentTool[] {
 				let result = await latex();
 				if (result.code === 0 && /\\bibliography\{/.test(fs.readFileSync(file, 'utf8'))) {
 					const bib = await run(tex('bibtex'), [name], dir, env, 60_000, signal);
-					if (bib.code > 1) {
+					// A document that cites nothing yet makes bibtex exit with an
+					// error, though there is nothing wrong to fix.
+					if (bib.code > 1 && !/I found no \\citation commands/.test(bib.output)) {
 						return `bibtex failed:\n${bib.output.slice(-3000)}`;
 					}
 					await latex();

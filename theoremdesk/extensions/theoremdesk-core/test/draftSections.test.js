@@ -109,7 +109,12 @@ test('proofs: no proof of a conjecture, no Lean claims without a Lean proof', ()
 	// The label just after \end{theorem}, as the local model wrote it in a live run.
 	const after = S.checkProofs('\\begin{theorem}[Energy Conservation]\nE.\n\\end{theorem}\n\\label{thm:energy}\n', outline.results);
 	assert.equal(after.changes.length, 1);
-	assert.match(after.changes[0], /states it as a theorem/);
+	assert.match(after.changes[0], /Made thm:energy a conjecture/);
+	assert.equal(after.tex, '\\begin{conjecture}[Energy Conservation]\nE.\n\\end{conjecture}\n\\label{thm:energy}\n');
+	// A definition is not turned into a conjecture, only flagged.
+	const def = S.checkProofs('\\begin{definition}\\label{thm:energy}\nE.\n\\end{definition}', outline.results);
+	assert.match(def.changes[0], /states it as a definition/);
+	assert.match(def.tex, /\\begin\{definition\}/);
 	// Honest wording about Lean is not a claim.
 	for (const honest of ['Energy conservation is stated but not yet proven in Lean.', 'It remains to be formalised in Lean.', 'A proof in Lean 4 is future work.']) {
 		assert.equal(S.checkProofs(honest, outline.results).changes.length, 0, honest);
@@ -256,6 +261,37 @@ test('writing a section: checked, and retried once when its LaTeX does not balan
 	const w2 = await S.writeSection(once, ctx(), 0);
 	assert.equal(once.calls.length, 1);
 	assert.deepEqual(w2.changes, []);
+});
+
+test('missing results: noted when a body section states none of its results', () => {
+	const none = S.checkSection('\\section{The exact period}\nIn words only.', ctx(), 2);
+	assert.ok(none.changes.some((c) => /Not stated with its label in any section yet: prop:period/.test(c)));
+	// Stated here, or already in another section, or a framing section: no note.
+	assert.ok(!S.checkSection('\\section{The exact period}\n\\begin{proposition}\\label{prop:period}T.\\end{proposition}', ctx(), 2).changes.some((c) => /Not stated/.test(c)));
+	assert.ok(!S.checkSection('\\section{The exact period}\nSee above.', ctx(new Map([[1, '\\label{prop:period}']])), 2).changes.some((c) => /Not stated/.test(c)));
+	assert.ok(!S.checkSection('\\section{Conclusion}\nDone.', ctx(), 3).changes.some((c) => /Not stated/.test(c)));
+	// A label defined twice is noted.
+	const twice = S.checkSection('\\section{The exact period}\n\\begin{proposition}\\label{prop:period}T.\\end{proposition}\n\\begin{equation}\\label{prop:period}x\\end{equation}', ctx(), 2);
+	assert.ok(twice.changes.some((c) => /Labelled more than once: prop:period/.test(c)));
+	// The prompt says where a numerical result goes.
+	assert.match(S.sectionMessages(ctx(), 2)[0].content, /numerical: state it in a result environment/);
+});
+
+test('writing a section: asked once more for results it left out', async () => {
+	const prose = '```latex\n\\section{The exact period}\nThe period is an elliptic integral.\n```';
+	const stated = '```latex\n\\section{The exact period}\n\\begin{proposition}\\label{prop:period}\nT = 4 sqrt(L/g) K(k).\n\\end{proposition}\n```';
+	const model = fakeModel([prose, stated]);
+	const w = await S.writeSection(model, ctx(), 2);
+	assert.equal(model.calls.length, 2);
+	assert.match(model.calls[1].at(-1).content, /prop:period \(proposition; [^)]+\): T = 4/);
+	assert.match(w.tex, /\\label\{prop:period\}/);
+	assert.match(w.changes[0], /Rewritten once: it left out prop:period/);
+	// A rewrite that still leaves it out is not kept, and the note stays.
+	const stubborn = fakeModel([prose, prose]);
+	const w2 = await S.writeSection(stubborn, ctx(), 2);
+	assert.equal(stubborn.calls.length, 2);
+	assert.ok(w2.changes.some((c) => /Not stated with its label/.test(c)));
+	assert.match(S.sectionMessages(ctx(), 2)[0].content, /numerical: state it in a result environment/);
 });
 
 test('the abstract: plain text, no citations, numbers checked', async () => {

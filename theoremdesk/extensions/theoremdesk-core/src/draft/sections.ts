@@ -38,10 +38,10 @@ const RULES = `Rules:
 1. Write only the section asked for. Start with \\section{<its title>}; use \\subsection for the subsections the outline lists. No preamble, \\documentclass, \\usepackage, \\begin{document}, \\title, abstract, \\maketitle, \\bibliography or \\end{document}.
 2. Cover the section's purpose and every one of its points, in order, as connected prose in the style of a journal paper: precise, dense and objective. No bullet lists unless the content really is a list.
 3. Numbers: use only values that appear in the materials or the results, exactly as given there. Never invent a value, measurement, error, count or percentage. If a number you would like is not given, say it in words instead.
-4. Results: the introduction and the conclusion state no results in environments; they describe them in words and refer to them with \\ref{<label>}. Other sections state each result they present in an environment (theorem, proposition, lemma, corollary, definition or conjecture) followed by \\label{<its label>}, with exactly the label from the results list. The wording must match how the result is supported:
+4. Results: the introduction and the conclusion state no results in environments; they describe them in words and refer to them with \\ref{<label>}. Other sections state each result they present in an environment (theorem, proposition, lemma, corollary, definition, conjecture, or result for a numerical result) followed by \\label{<its label>}, with exactly the label from the results list. The wording must match how the result is supported:
    - proven in Lean: say it is formally verified in Lean and name the Lean result as \\texttt{Its.name} (write underscores as \\_). A short proof sketch in a proof environment is fine.
    - computed symbolically: say it is derived or computed; the derivation can go in a proof environment.
-   - numerical: say it is a numerical result and how it was obtained. Not a theorem and no proof environment.
+   - numerical: state it in a result environment (\\begin{result} ... \\end{result} with its \\label), saying it is a numerical result and how it was obtained. Not a theorem and no proof environment.
    - argued in the text: give the argument, in a proof environment if it is short.
    - from the literature: cite the paper it comes from; no proof.
    - conjectured: use the conjecture environment or say "we conjecture". Never a proof environment, and never call it proven or verified.
@@ -308,7 +308,13 @@ export function checkProofs(tex: string, results: OutlineResult[]): SectionCheck
 	const flagged: string[] = [];
 	for (const m of tex.matchAll(env)) {
 		const label = /\\label\{([^}]+)\}/.exec(m[2])?.[1] ?? /\\label\{([^}]+)\}/.exec(m[3] ?? '')?.[1];
-		if (label && evidence.get(label) === 'conjectured' && (m[4] || m[1] !== 'conjecture')) {
+		if (label && evidence.get(label) === 'conjectured' && !m[4] && /^(theorem|proposition|lemma|corollary|result)$/.test(m[1])) {
+			// Stated as established with no proof: it becomes the conjecture it is.
+			const star = /^\\begin\{[a-z]+(\*?)\}/.exec(m[0])?.[1] ?? '';
+			const fixed = m[0].replace(`\\begin{${m[1]}${star}}`, `\\begin{conjecture${star}}`).replace(`\\end{${m[1]}${star}}`, `\\end{conjecture${star}}`);
+			out = out.replace(m[0], fixed);
+			changes.push(`Made ${label} a conjecture: the outline has it conjectured, and the section stated it as a ${m[1]}.`);
+		} else if (label && evidence.get(label) === 'conjectured' && (m[4] || m[1] !== 'conjecture')) {
 			flagged.push(label);
 			changes.push(
 				m[4]
@@ -519,7 +525,30 @@ export function checkSection(tex: string, ctx: SectionContext, index: number): S
 	const a = checkCitations(tidyLatex(tex), keys, new Map(ctx.outline.results.map((r) => [r.label, resultName(r.kind)])));
 	const b = checkNumbers(a.tex, knownNumbers(ctx, index));
 	const c = checkProofs(b.tex, ctx.outline.results);
-	return { tex: c.tex, changes: [...a.changes, ...b.changes, ...c.changes], problem: latexProblem(c.tex) };
+	return { tex: c.tex, changes: [...a.changes, ...b.changes, ...c.changes, ...missingResults(c.tex, ctx, index)], problem: latexProblem(c.tex) };
+}
+
+/** Results this section's materials support that no section states with their label yet. */
+export function missingLabels(tex: string, ctx: SectionContext, index: number): OutlineResult[] {
+	const section = ctx.outline.sections[index];
+	if (!section || isFraming(ctx.outline, index)) {
+		return [];
+	}
+	const elsewhere = [...ctx.written].filter(([i]) => i !== index).map(([, t]) => t).join('\n');
+	return ctx.outline.results
+		.filter((r) => r.materials.some((m) => section.uses.includes(m)))
+		.filter((r) => !tex.includes(`\\label{${r.label}}`) && !elsewhere.includes(`\\label{${r.label}}`));
+}
+
+function missingResults(tex: string, ctx: SectionContext, index: number): string[] {
+	const missing = missingLabels(tex, ctx, index).map((r) => r.label);
+	const seen = new Set<string>();
+	const twice = new Set<string>();
+	for (const m of tex.matchAll(/\\label\{([^}]+)\}/g)) {
+		(seen.has(m[1]) ? twice : seen).add(m[1]);
+	}
+	const notes = twice.size ? [`Labelled more than once: ${[...twice].join(', ')}. Keep one, so that references to it are unambiguous.`] : [];
+	return notes.concat(missing.length ? [`Not stated with its label in any section yet: ${missing.join(', ')}. Check that the section presents ${missing.length === 1 ? 'it' : 'them'}.`] : []);
 }
 
 // ---------------------------------------------------------------------------
@@ -560,6 +589,23 @@ export async function writeSection(model: JsonModel, ctx: SectionContext, index:
 			changes.length = 0;
 			changes.push(`Rewritten once: ${why}`, ...again.changes);
 			check = again;
+		}
+	} else {
+		// The local model sometimes describes its results in prose without
+		// their environments and labels; ask once for the ones it left out.
+		const missing = missingLabels(check.tex, ctx, index);
+		if (missing.length) {
+			const list = missing.map((r) => `- ${r.label} (${r.kind}; ${SUPPORT_WORDS[r.evidence]}): ${r.statement}`).join('\n');
+			const retry = await model.chat(
+				[...messages, { role: 'assistant', content: first.content }, { role: 'user', content: `That section does not state these results with their labels:\n${list}\n\nWrite the whole section again, stating each of them in its environment (a numerical result in a result environment) followed by \\label{<its label>}, as rule 4 says. Answer in one \`\`\`latex code block.` }],
+				chatOptions(signal, max),
+			);
+			const again = checkSection(extractSection(retry.content, title), ctx, index);
+			if (!again.problem && missingLabels(again.tex, ctx, index).length < missing.length) {
+				changes.length = 0;
+				changes.push(`Rewritten once: it left out ${missing.map((r) => r.label).join(', ')}.`, ...again.changes);
+				check = again;
+			}
 		}
 	}
 	return { index, title, tex: check.tex, changes, problem: check.problem };
