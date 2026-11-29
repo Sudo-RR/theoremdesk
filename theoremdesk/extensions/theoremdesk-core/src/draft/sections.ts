@@ -140,12 +140,21 @@ export function sectionMessages(ctx: SectionContext, index: number): ChatMessage
 
 	if (outline.results.length) {
 		parts.push('', '## Results of the paper, with how each is supported', '', ...outline.results.map(resultLine));
+		const earlier = [...ctx.written].filter(([i]) => i < index).map(([, t]) => t).join('\n');
+		const stated = (r: OutlineResult) => earlier.includes(`\\label{${r.label}}`);
 		const here = outline.results.filter((r) => r.materials.some((m) => section.uses.includes(m)));
 		const framing = isFraming(outline, index);
 		if (framing) {
 			parts.push('', 'This section frames the paper: describe the results in words and refer to them with \\ref; state none in an environment.');
-		} else if (here.length) {
-			parts.push('', `Results this section's materials support: ${here.map((r) => r.label).join(', ')}. State a result in the section where the outline's points present it, and only once in the paper; elsewhere refer to it with \\ref.`);
+		} else {
+			const toState = here.filter((r) => !stated(r));
+			const done = outline.results.filter(stated);
+			if (toState.length) {
+				parts.push('', `Results this section's materials support: ${toState.map((r) => r.label).join(', ')}. State a result in the section where the outline's points present it, and only once in the paper; elsewhere refer to it with \\ref.`);
+			}
+			if (done.length) {
+				parts.push('', `Already stated in earlier sections, so not to be stated again here (refer to them with \\ref{<label>}): ${done.map((r) => r.label).join(', ')}.`);
+			}
 		}
 	}
 
@@ -213,17 +222,20 @@ const stripComments = (tex: string) => tex.replace(/(^|[^\\])%.*$/gm, '$1');
 const maskComments = (tex: string) => tex.replace(/(^|[^\\])(%.*)$/gm, (_w, a: string, c: string) => a + ' '.repeat(c.length));
 
 const LEAN_CLAIM = /formally verified|machine[- ]checked|formali[sz](?:e|es|ed|ing|ation)\b[^.;]{0,60}\bLean\b|\b(?:verified|proven|proved|checked) (?:in|with|by) Lean\b|\bin Lean 4\b|\bLean (?:theorem prover|proof assistant)\b[^.;]{0,40}\b(?:verif|prov|formali[sz])|\b(?:verif\w*|prov(?:en|ed|es|e|ing)|formali[sz]\w*)\b[^.;]{0,60}\b(?:in|within|with|using|by) (?:the )?Lean\b/i;
-const LEAN_NEGATED = /\b(not|n't|never|yet to be|remains? to be|to be|future|would|could|will|planned|incomplete|unproven|sorry)\b[^.;]{0,40}$/i;
+const LEAN_NEGATED = /\b(not|n't|never|yet to be|remains? to be|to be|future|would|could|will|planned|incomplete|unproven|sorry)\b[^.;]{0,80}$/i;
 
 /** Whether a line claims a Lean proof (honest wording such as "not yet proven in Lean" is not a claim). */
 export function claimsLean(line: string): boolean {
 	const code = stripComments(line);
-	const m = LEAN_CLAIM.exec(code);
-	if (!m) {
-		return false;
+	// Any one unnegated claim in the line counts.
+	for (const m of code.matchAll(new RegExp(LEAN_CLAIM.source, 'gi'))) {
+		const at = m.index ?? 0;
+		const after = code.slice(at + m[0].length);
+		if (!LEAN_NEGATED.test(code.slice(0, at)) && !/^[^.;]{0,40}\b(future work|is planned|remains open|left open|in progress)\b/i.test(after)) {
+			return true;
+		}
 	}
-	const after = code.slice(m.index + m[0].length);
-	return !LEAN_NEGATED.test(code.slice(0, m.index)) && !/^[^.;]{0,40}\b(future work|is planned|remains open|left open|in progress)\b/i.test(after);
+	return false;
 }
 
 /**
@@ -308,12 +320,20 @@ export function checkProofs(tex: string, results: OutlineResult[]): SectionCheck
 	const flagged: string[] = [];
 	for (const m of tex.matchAll(env)) {
 		const label = /\\label\{([^}]+)\}/.exec(m[2])?.[1] ?? /\\label\{([^}]+)\}/.exec(m[3] ?? '')?.[1];
-		if (label && evidence.get(label) === 'conjectured' && !m[4] && /^(theorem|proposition|lemma|corollary|result)$/.test(m[1])) {
-			// Stated as established with no proof: it becomes the conjecture it is.
+		if (label && evidence.get(label) === 'conjectured' && /^(theorem|proposition|lemma|corollary|result|conjecture)$/.test(m[1]) && (m[4] || m[1] !== 'conjecture')) {
+			// It becomes the conjecture it is; a proof after it becomes a heuristic
+			// argument, so the reasoning stays but the paper doesn't claim a proof.
 			const star = /^\\begin\{[a-z]+(\*?)\}/.exec(m[0])?.[1] ?? '';
-			const fixed = m[0].replace(`\\begin{${m[1]}${star}}`, `\\begin{conjecture${star}}`).replace(`\\end{${m[1]}${star}}`, `\\end{conjecture${star}}`);
-			out = out.replace(m[0], fixed);
-			changes.push(`Made ${label} a conjecture: the outline has it conjectured, and the section stated it as a ${m[1]}.`);
+			const start = m.index ?? 0;
+			const proofEnd = m[4] ? tex.indexOf('\\end{proof}', start + m[0].length) : -1;
+			const original = tex.slice(start, proofEnd >= 0 ? proofEnd + '\\end{proof}'.length : start + m[0].length);
+			let fixed = original.replace(`\\begin{${m[1]}${star}}`, `\\begin{conjecture${star}}`).replace(`\\end{${m[1]}${star}}`, `\\end{conjecture${star}}`);
+			if (proofEnd >= 0) {
+				fixed = fixed.replace(/\\begin\{proof\}(\[[^\]]*\])?/, '\\par\\noindent\\emph{Heuristic argument.}').replace(/\\end\{proof\}$/, '\\par');
+			}
+			out = out.replace(original, fixed);
+			const what = [m[1] !== 'conjecture' ? `stated it as a ${m[1]}` : '', proofEnd >= 0 ? 'gave it a proof (now a heuristic argument: check it)' : ''].filter(Boolean).join(' and ') || 'gave it a proof';
+			changes.push(`Made ${label} a conjecture: the outline has it conjectured, and the section ${what}.`);
 		} else if (label && evidence.get(label) === 'conjectured' && (m[4] || m[1] !== 'conjecture')) {
 			flagged.push(label);
 			changes.push(
@@ -525,7 +545,19 @@ export function checkSection(tex: string, ctx: SectionContext, index: number): S
 	const a = checkCitations(tidyLatex(tex), keys, new Map(ctx.outline.results.map((r) => [r.label, resultName(r.kind)])));
 	const b = checkNumbers(a.tex, knownNumbers(ctx, index));
 	const c = checkProofs(b.tex, ctx.outline.results);
-	return { tex: c.tex, changes: [...a.changes, ...b.changes, ...c.changes, ...missingResults(c.tex, ctx, index)], problem: latexProblem(c.tex) };
+	const d = restatedResults(c.tex, ctx, index);
+	return { tex: d.tex, changes: [...a.changes, ...b.changes, ...c.changes, ...d.changes, ...missingResults(d.tex, ctx, index)], problem: latexProblem(d.tex) };
+}
+
+/** A result an earlier section already labelled keeps that label; the restatement here gets a different one. */
+function restatedResults(tex: string, ctx: SectionContext, index: number): SectionCheck {
+	const earlier = [...ctx.written].filter(([i]) => i < index).map(([, t]) => t).join('\n');
+	const again = ctx.outline.results.filter((r) => earlier.includes(`\\label{${r.label}}`) && tex.includes(`\\label{${r.label}}`)).map((r) => r.label);
+	let out = tex;
+	for (const label of again) {
+		out = out.split(`\\label{${label}}`).join(`\\label{${label}-again}`);
+	}
+	return { tex: out, changes: again.length ? [`Stated again although an earlier section states ${again.length === 1 ? 'it' : 'them'}: ${again.join(', ')}. Relabelled here so references go to the first statement; remove the restatement or refer to it with \\ref.`] : [] };
 }
 
 /** Results this section's materials support that no section states with their label yet. */
@@ -563,6 +595,9 @@ export interface WrittenSection {
 	problem?: string;
 }
 
+/** How many lines checkProofs flagged as claiming a Lean proof. */
+const leanFlags = (tex: string) => (tex.match(/% TheoremDesk: no result is proven in Lean/g) ?? []).length;
+
 const chatOptions = (signal?: AbortSignal, maxTokens = 3500) => ({ temperature: 0.3, thinking: false, maxTokens, signal });
 
 /** Write one section, check it, and retry once with the problem if its LaTeX doesn't balance. */
@@ -592,18 +627,30 @@ export async function writeSection(model: JsonModel, ctx: SectionContext, index:
 		}
 	} else {
 		// The local model sometimes describes its results in prose without
-		// their environments and labels; ask once for the ones it left out.
+		// their environments and labels, or says something is proven in Lean
+		// when nothing is; ask once to put that right.
 		const missing = missingLabels(check.tex, ctx, index);
-		if (missing.length) {
-			const list = missing.map((r) => `- ${r.label} (${r.kind}; ${SUPPORT_WORDS[r.evidence]}): ${r.statement}`).join('\n');
+		const lean = leanFlags(check.tex);
+		if (missing.length || lean) {
+			const asks: string[] = [];
+			if (missing.length) {
+				const list = missing.map((r) => `- ${r.label} (${r.kind}; ${SUPPORT_WORDS[r.evidence]}): ${r.statement}`).join('\n');
+				asks.push(`It does not state these results with their labels:\n${list}\nState each of them in its environment (a numerical result in a result environment) followed by \\label{<its label>}, as rule 4 says.`);
+			}
+			if (lean) {
+				asks.push('It says something is formalised, verified or proven in Lean, but no result of this paper is proven in Lean. Say nothing of the kind; describe each result as it is supported.');
+			}
 			const retry = await model.chat(
-				[...messages, { role: 'assistant', content: first.content }, { role: 'user', content: `That section does not state these results with their labels:\n${list}\n\nWrite the whole section again, stating each of them in its environment (a numerical result in a result environment) followed by \\label{<its label>}, as rule 4 says. Answer in one \`\`\`latex code block.` }],
+				[...messages, { role: 'assistant', content: first.content }, { role: 'user', content: `That section has ${asks.length === 1 ? 'a problem' : 'problems'}:\n\n${asks.join('\n\n')}\n\nWrite the whole section again, in one \`\`\`latex code block.` }],
 				chatOptions(signal, max),
 			);
 			const again = checkSection(extractSection(retry.content, title), ctx, index);
-			if (!again.problem && missingLabels(again.tex, ctx, index).length < missing.length) {
+			const missingAgain = missingLabels(again.tex, ctx, index).length;
+			const leanAgain = leanFlags(again.tex);
+			if (!again.problem && missingAgain <= missing.length && leanAgain <= lean && (missingAgain < missing.length || leanAgain < lean)) {
+				const why = [missing.length ? `it left out ${missing.map((r) => r.label).join(', ')}` : '', lean ? 'it claimed a Lean proof' : ''].filter(Boolean).join(', and ');
 				changes.length = 0;
-				changes.push(`Rewritten once: it left out ${missing.map((r) => r.label).join(', ')}.`, ...again.changes);
+				changes.push(`Rewritten once: ${why}.`, ...again.changes);
 				check = again;
 			}
 		}
@@ -627,21 +674,33 @@ export async function fixSection(model: JsonModel, ctx: SectionContext, index: n
 export async function writeAbstract(model: JsonModel, ctx: SectionContext, signal?: AbortSignal): Promise<SectionCheck> {
 	const o = ctx.outline;
 	const openings = [...ctx.written.entries()].sort((a, b) => a[0] - b[0]).map(([i, tex]) => `### ${o.sections[i].title}\n${sectionOpening(tex, 500)}`);
-	const reply = await model.chat(
-		[
+	const messages: ChatMessage[] = [
 			{ role: 'system', content: 'You write the abstract of a mathematics or physics paper: one paragraph of 4 to 6 sentences saying what is studied, how, and the main results, each described as it is supported (proven in Lean, computed, numerical or conjectured). Say that something is proven or formalised in Lean only if its support is "proven in Lean". Use only facts and numbers from what you are given. No citations, no \\begin{abstract}, no headings. Inline maths in $...$ is fine. Answer with the paragraph only.' },
 			{ role: 'user', content: `Title: ${o.title}\n\nSummary: ${o.summary}\n\nResults:\n${o.results.map(resultLine).join('\n')}\n\nThe sections:\n\n${openings.join('\n\n')}` },
-		],
-		{ temperature: 0.3, thinking: false, maxTokens: 600, signal },
-	);
+	];
+	const options = { temperature: 0.3, thinking: false, maxTokens: 600, signal };
+	const noLean = !o.results.some((r) => r.evidence === 'proven_in_lean');
+	let reply = await model.chat(messages, options);
+	let rewritten = false;
+	// The abstract is what's read first: a false Lean claim there is asked for again, not just flagged.
+	if (noLean && claimsLean(reply.content)) {
+		const retry = await model.chat(
+			[...messages, { role: 'assistant', content: reply.content }, { role: 'user', content: 'No result of this paper is proven in Lean, so the abstract must not say that anything is formalised, verified or proven in Lean or the Lean theorem prover. Describe each result as it is supported. Write the abstract again; answer with the paragraph only.' }],
+			options,
+		);
+		if (!claimsLean(retry.content)) {
+			reply = retry;
+			rewritten = true;
+		}
+	}
 	let text = reply.content.replace(/```(?:latex|tex)?/g, '').replace(/\\(begin|end)\{abstract\}/g, '').replace(/^\s*(\*\*|#+\s*)?abstract:?(\*\*)?:?\s*/i, '').trim();
 	const cites = checkCitations(text, new Set());
 	text = escapeTextUnderscores(cites.tex.replace(/\n\s*\n/g, ' '));
 	const known = numbersIn([o.summary, ...o.results.map((r) => r.statement), ...ctx.materials.items.filter((m) => m.kind !== 'paper').map((m) => m.text)].join('\n'));
 	const numbers = checkNumbers(text, known);
-	const changes = [...(cites.changes.length ? ['Removed citations from the abstract.'] : []), ...numbers.changes];
+	const changes = [...(rewritten ? ['Rewrote the abstract once: it said something is proven or formalised in Lean, but no result is.'] : []), ...(cites.changes.length ? ['Removed citations from the abstract.'] : []), ...numbers.changes];
 	let tex = numbers.tex;
-	if (!o.results.some((r) => r.evidence === 'proven_in_lean') && claimsLean(tex)) {
+	if (noLean && claimsLean(tex)) {
 		tex = `${tex} % TheoremDesk: no result is proven in Lean; check this claim`;
 		changes.push('The abstract says something is proven or verified in Lean, but no result in the outline is: flagged.');
 	}

@@ -99,8 +99,12 @@ test('proofs: no proof of a conjecture, no Lean claims without a Lean proof', ()
 	const tex = '\\begin{theorem}\\label{thm:energy}\nEnergy is conserved.\n\\end{theorem}\n\\begin{proof}\nObvious.\n\\end{proof}\nThis is formally verified in Lean.\n\\begin{proposition}\\label{prop:period}\nT.\n\\end{proposition}\n\\begin{proof}\nCompute.\n\\end{proof}';
 	const r = S.checkProofs(tex, outline.results);
 	assert.equal(r.changes.length, 2);
-	assert.match(r.changes[0], /thm:energy is conjectured.*gives it a proof/);
-	assert.match(r.tex, /\\label\{thm:energy\} % TheoremDesk: conjectured/);
+	// A proof of a conjecture: the result becomes a conjecture and the proof a heuristic argument, kept.
+	assert.match(r.changes[0], /Made thm:energy a conjecture.*stated it as a theorem and gave it a proof \(now a heuristic argument/);
+	assert.match(r.tex, /^\\begin\{conjecture\}\\label\{thm:energy\}\nEnergy is conserved\.\n\\end\{conjecture\}\n\\par\\noindent\\emph\{Heuristic argument\.\}\nObvious\.\n\\par\n/);
+	assert.doesNotMatch(r.tex, /\\begin\{proof\}\nObvious/);
+	// The established proposition keeps its proof.
+	assert.match(r.tex, /\\end\{proposition\}\n\\begin\{proof\}\nCompute\./);
 	assert.match(r.tex, /verified in Lean\. % TheoremDesk: no result is proven in Lean/);
 	assert.doesNotMatch(r.tex, /\\label\{prop:period\} %/);
 	// A conjecture stated as one is fine; Lean wording is fine when a result is proven in Lean.
@@ -124,6 +128,10 @@ test('proofs: no proof of a conjecture, no Lean claims without a Lean proof', ()
 	assert.ok(S.claimsLean('This work formalizes both systems within the Lean theorem prover and verifies their dynamics.'));
 	assert.ok(S.claimsLean('verifying their dynamics through symbolic computation within the Lean theorem prover'));
 	assert.ok(!S.claimsLean('We use Lean notation for clarity.'));
+	// What the local model wrote in a live conclusion: honest, with the negation further back.
+	assert.ok(!S.claimsLean("This property has not yet been established within the Lean theorem prover. Future work will focus on completing this formal proof to fully verify the conservation law within the Lean environment."));
+	// An honest sentence doesn't hide a claim later in the same line.
+	assert.ok(S.claimsLean('This is not yet proven in Lean. The oscillator is formally verified.'));
 });
 
 test('LaTeX balance: environments, braces, display and inline maths', () => {
@@ -275,6 +283,16 @@ test('missing results: noted when a body section states none of its results', ()
 	assert.ok(twice.changes.some((c) => /Labelled more than once: prop:period/.test(c)));
 	// The prompt says where a numerical result goes.
 	assert.match(S.sectionMessages(ctx(), 2)[0].content, /numerical: state it in a result environment/);
+	// A result an earlier section states is listed for \ref, not to state again; a restatement is relabelled.
+	const earlier = ctx(new Map([[1, '\\begin{proposition}\\label{prop:period}T.\\end{proposition}']]));
+	const prompt = S.sectionMessages(earlier, 2).at(-1).content;
+	assert.match(prompt, /Already stated in earlier sections[^\n]*prop:period/);
+	assert.doesNotMatch(prompt, /Results this section's materials support: prop:period/);
+	const restated = S.checkSection('\\section{The exact period}\n\\begin{proposition}\\label{prop:period}T.\\end{proposition}', earlier, 2);
+	assert.match(restated.tex, /\\label\{prop:period-again\}/);
+	assert.ok(restated.changes.some((c) => /Stated again although an earlier section states it: prop:period/.test(c)));
+	// A later section doesn't count (when sections are resumed out of order).
+	assert.match(S.checkSection('\\section{The exact period}\n\\begin{proposition}\\label{prop:period}T.\\end{proposition}', ctx(new Map([[3, '\\label{prop:period}']])), 2).tex, /\\label\{prop:period\}/);
 });
 
 test('writing a section: asked once more for results it left out', async () => {
@@ -299,6 +317,24 @@ test('the abstract: plain text, no citations, numbers checked', async () => {
 	const a = await S.writeAbstract(model, ctx(new Map([[0, '\\section{Introduction}\nX.']])));
 	assert.match(a.tex, /^We find the period\. It agrees to 3\.1e-10 and 4\.4\. % TheoremDesk: check this number \(4\.4\)/);
 	assert.equal(a.changes.length, 2);
+	// A false Lean claim is asked for again; kept only if the rewrite drops it, else flagged.
+	const lean = fakeModel(['This work formalizes the pendulum within the Lean theorem prover.', 'We compute the period of the pendulum.']);
+	const b = await S.writeAbstract(lean, ctx());
+	assert.equal(lean.calls.length, 2);
+	assert.equal(b.tex, 'We compute the period of the pendulum.');
+	assert.match(b.changes[0], /Rewrote the abstract once/);
+	const stubborn = fakeModel(['It is verified in Lean.', 'It is formally verified in Lean.']);
+	const c = await S.writeAbstract(stubborn, ctx());
+	assert.match(c.tex, /% TheoremDesk: no result is proven in Lean/);
+});
+
+test('writing a section: a false Lean claim is sent back once', async () => {
+	const model = fakeModel(['```latex\n\\section{Introduction}\nThis is formally verified in Lean.\n```', '```latex\n\\section{Introduction}\nWe compute the period.\n```']);
+	const w = await S.writeSection(model, ctx(), 0);
+	assert.equal(model.calls.length, 2);
+	assert.match(model.calls[1].at(-1).content, /no result of this paper is proven in Lean/);
+	assert.equal(w.tex.trim(), '\\section{Introduction}\nWe compute the period.');
+	assert.match(w.changes[0], /Rewritten once: it claimed a Lean proof/);
 });
 
 test('compile and fix: an error goes back to its section, at most twice per section', async () => {
