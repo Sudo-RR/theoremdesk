@@ -1,0 +1,134 @@
+# TheoremDesk test log
+
+What TheoremDesk's tests cover, what each run found, what was fixed, what is still broken, and what hasn't been tested yet. Add a line to the log after every test run that matters, including the failures.
+
+Last updated: 29 November 2026.
+
+## 1. Where things stand
+
+| Suite | Last result | Code it ran on | Notes |
+|---|---|---|---|
+| Unit tests | **167 / 167 pass** | working tree (phase 5, uncommitted) | `node --test test/*.test.js` in the extension |
+| Offline test, Windows | **54 / 54 pass** | phase 5 before the last fixes (§3, run W5) | Includes the new figure check |
+| Offline test, Linux (WSL) | **53 / 54** | phase 5's first version | The figure check failed (script too slow); fixed since, **not rerun on Linux** |
+| In-app test | **10 / 10 pass** | before phase 3's last changes | Only checks that the draft commands are registered; **not run since** |
+| Live full draft (local model) | Run 6 compiled first time in 24.7 min, with 3 figures | phase 5's first version | Its bugs are fixed but **not yet confirmed by a live run** (§5, item 4) |
+
+**Committed:** everything up to `2581419` (Draft the Paper phases 1–3 and their fixes). **Not committed:** phase 5 (figures), and the fixes made while testing it.
+
+## 2. The test suites
+
+### 2.1 Unit tests
+
+They run in seconds, with no model and no network: `npm test`, or `node --test test/*.test.js` in `extensions/theoremdesk-core` after `npx tsc -p .`.
+
+| File | Tests | What it covers |
+|---|---|---|
+| `agent.test.js` | 14 | the agent loop and tools, including `edit_file`'s indentation-tolerant match |
+| `checks.test.js` | 14 | Lean checks |
+| `draft.test.js` | 7 | materials and outline (Draft the Paper, phase 1) |
+| `draftLiterature.test.js` | 7 | the literature review (phase 2) |
+| `draftSections.test.js` | 16 | the section prompt, extraction, the citation, number, proof, Lean, LaTeX and missing/restated-result checks; the rewrites; the abstract; assembly; compile-and-fix (phase 3) |
+| `draftFigures.test.js` | 6 | the manuscript's figures and their notebooks, matching and placement, the script prompt, its checks, save redirection, captions (phase 5) |
+| `generator.test.js` | 5 | project templates |
+| `kernels.test.js` | 6 | Lean kernel checks |
+| `latex.test.js` | 8 | LaTeX helpers |
+| `library.test.js` | 10 | the Library (full-text literature database) |
+| `literature.test.js` | 10 | literature search and merging |
+| `llm.test.js` | 9 | the local model client |
+| `mcp.test.js` | 5 | the literature MCP server |
+| `mutate.test.js` | 10 | mutation testing |
+| `sources.test.js` | 14 | arXiv, INSPIRE-HEP, zbMATH Open, Crossref, OpenAlex parsing |
+| `tools.test.js` | 7 | the bundled toolchain |
+| `verification.test.js` | 10 | proof verification |
+| `wizard.test.js` | 9 | the New Project Wizard |
+
+### 2.2 Offline test (`test_offline.sh`, 54 checks)
+
+This runs the built app's toolchain and local AI with the network cut: dead proxies on Windows, a network namespace on Linux. It takes about 20 minutes on Windows and 40 on Linux.
+
+- Windows: `bash theoremdesk/test_offline.sh VSCode-win32-x64/resources`.
+  - **Copy the compiled extension (`out/` and `package.json`) into `VSCode-win32-x64/resources/app/extensions/theoremdesk.theoremdesk-core` first.** Otherwise the test runs the old copy.
+- Linux: the WSL command in `HANDOFF.md` §5. The Linux build has no extension of its own, so it uses the repo's `out/`.
+
+What it checks:
+- **Toolchain:** first launch, repair, Lean, Git, Python and its packages, the template's notebooks and manuscript, all 22 LaTeX templates, reference styles, and BibTeX from five sources.
+- **Local AI:** the embedding model, the Library, the agent model and its tools, and the wizard.
+- **Draft the Paper, with the local model:** an outline, a figure script run with the bundled Python, and a section that is written, checked and compiled with its figure.
+
+### 2.3 In-app test (`tests/app/index.js`, about 10 minutes)
+
+This drives the real app through `--extensionTestsPath`. It checks that the commands exist; that the agent edits a file through a diff the test approves, applies it, and undoes it; that the wizard works; and that a saved chat is restored. The command is in `HANDOFF.md` §5. It uses the local model.
+
+### 2.4 Live full drafts
+
+A Node script in the session scratchpad, `live_sections.js`, runs every Draft the Paper stage on the reference (Hamiltonian) project with the local model:
+- materials and outline;
+- figures (since run 6);
+- every section and the abstract;
+- assembly, then compile-and-fix.
+
+It writes the draft, its PDF and the timings. A run takes 17–25 minutes on the development laptop (Core Ultra 7 155U, Qwen3.5-9B on an Intel GPU through Vulkan, about 5 tokens/s).
+
+## 3. Results log
+
+Newest first. "Found" is what the run turned up; "Fixed" says where the fix went.
+
+| Run | Date | On | Result | Found | Fixed |
+|---|---|---|---|---|---|
+| Live 6 | 29 Nov | phase 5, first version | Compiled first time, **24.7 min**; see below | (1) The manuscript's own figures were linked to no materials, because a notebook's results come in as the files it generates, not as the notebook. (2) The figure script saved to its own file name: TheoremDesk's fallback saved the figure correctly, but a stray `fig_drift_comparison.png` was left in the project folder. (3) The figure it made plotted just two numbers. (4) The number check flagged text positions and axis limits. | (1) Linked through `\generated{file}{notebook}` and the file names a notebook writes. (2) Every `savefig` now goes to `OUT`, whatever name the script gives, tested with the real bundled Python. (3) The outline's figure rule now asks for a curve or data series, never a few numbers. (4) Layout numbers are ignored. All uncommitted. |
+| Offline W5 (Windows) | 29 Nov | phase 5, after the timeout fix | **54 / 54** | The figure script used the closed-form elliptic integral, as the new prompt asks; its first version failed, and the one fix worked. The section compiled with the figure placed. The model didn't refer to the figure in the text, so it was placed at the end of the section. | — |
+| Offline L4 (Linux) | 29 Nov | phase 5, first version | **53 / 54** | The figure script integrated the equations for many amplitudes and ran past the 2-minute limit, twice: the fix request only said "stopped after 120 s". | The prompt now says scripts must finish in seconds and should prefer closed-form formulas; a timed-out script is told to compute less. Uncommitted. |
+| Offline W4 (Windows) | 29 Nov | `2581419` | **53 / 53** | Conjectured energy conservation stated as a theorem was turned into a conjecture. | — |
+| Live 5 | 29 Nov | `2581419`, before the `claimsLean` window change | Compiled first time, **19.9 min** | Every result was stated once with its label, the conjecture as a conjecture, and the abstract made no Lean claim. Three sections were rewritten once. One false flag: honest Lean wording in the conclusion. | The `claimsLean` window was widened to 80 characters, and every match in a line is checked (`2581419`). |
+| Live 4 | 29 Nov | `78ceddd` | Compiled first time, **17.8 min** | A false Lean claim in the abstract. A conjecture given a "proof". The same result stated in two sections. | The abstract is rewritten once when it claims a Lean proof; a conjecture's proof becomes a heuristic argument; results already stated are listed for `\ref` (`2581419`). |
+| Offline L3 (Linux) | 29 Nov | after the results-rewrite fix | **53 / 53** | One label defined twice in a section. | Now noted (`78ceddd`). |
+| Offline L1, L2 (Linux) | 29 Nov | `85d4b0a` | **52 / 53**, twice | (1) bibtex failed on a draft that cites nothing yet. (2) Numerical results were left unlabelled. (3) Results were described in prose without their labels. | (1) `compile_latex` accepts "no \citation commands". (2) The prompt names the `result` environment. (3) The section is sent back once, naming what it left out (`78ceddd`). |
+| Offline W3 (Windows) | 29 Nov | before the sync | 52 / 53 | **Test bug:** it ran the built app's stale extension copy, not the new code. | The copy step is documented in §2.2 and `HANDOFF.md`. |
+| Live 3 | 29 Nov | phase 3, before the `78ceddd` fixes | Compiled first time, **16.8 min** | Numerical results were labelled once the prompt named `result`; a conjecture was put in a `theorem` environment. | It's now converted (`78ceddd`). |
+| Offline W2 (Windows) | 28 Nov | phase 3 | 53 / 53 | — | — |
+| Live 2 | 28 Nov | phase 3 | Compiled first time, 14.7 min | A label after `\end{theorem}` was missed; a bare `\ref` printed as a number; undefined references weren't reported. | All three fixed (`85d4b0a`). |
+| Offline W1 (Windows) | 28 Nov | phase 3, first version | Failed twice | The test picked the conclusion; the model `\cite`d result labels; "Missing $" from bare underscores; `\cref` used without cleveref. | Body-section choice, cite→ref, underscore escaping, plain refs (`85d4b0a`). |
+| Live 1 | 28 Nov | phase 3, first version | Didn't compile | **Assembly bug:** positions taken from comment-stripped text garbled the preamble. Theorems in the introduction, Lean overclaims, a runaway 221-line section, equation around align, invented environments. | All fixed (`85d4b0a`). |
+| In-app | 28 Nov | after the `edit_file` fix | 10 / 10 | The first run was 8/10: the 9B copied `read_file`'s indentation into its edits, so nothing matched. | `looseReplace` (`85d4b0a`). |
+
+**Live 6, the first full draft with figures:** it compiled first time, in **24.7 min**.
+
+| Stage | Time | What happened |
+|---|---|---|
+| Outline | 314 s | — |
+| Figures | 115 s | The manuscript's two figures were kept (in section 2, because of bug 1). One was made, `fig_drift_comparison`: its script ran first time, and TheoremDesk's fallback saved it because the script ignored `OUT`. |
+| Sections | 15.7 min | Two were rewritten once: one for a Lean claim, one for a missing result and a Lean claim. Section 2 wrote its own figure environment anyway; TheoremDesk removed it and placed the real one. |
+| Abstract | 108 s | — |
+| Compile | seconds | All three figures are in the PDF. |
+
+- Two figures weren't referred to in the text and were placed at the end of their section (B2).
+- The conclusion came out at only 3 lines.
+
+## 4. Known bugs and gaps, not fixed
+
+| # | What | Effect | Plan |
+|---|---|---|---|
+| B1 | The abstract can call a computed result "proven". Only Lean claims are checked. | A misleading abstract | Check "proven/proof" wording against each result's support |
+| B2 | Figures are often not referred to in the text, so they're placed at the end of the section with a note. | The figure doesn't sit next to its discussion | Add the unreferenced figures to the one rewrite (as with missing results) |
+| B3 | Honest Lean wording can still be flagged when the negation is more than 80 characters before the claim. | A false flag for the author to clear | Acceptable: flagging is the safe side |
+| B4 | The drafted sections replace the manuscript's whole body. The template's generated text inputs (`\generated{...}`) aren't kept, though the sections restate their content from the materials. | The author's hand-written prose outside figures is replaced; it's shown as a diff, and undoable | Phase 4 (review and revise) could keep the author's paragraphs |
+| B5 | Rewrites add about 2 minutes per section with the local model. | Drafts take 17–25 min | Fine; faster with Claude or ChatGPT |
+| B7 | The conclusion can come out very short (3 lines in live 6). | A thin ending | Look at the conclusion's prompt and token cap |
+| B6 | The figure-script number check is heuristic. | Some false flags, and some invented constants can slip through | Keep the approval step; the author reads the script |
+
+## 5. Not tested yet: what proper coverage still needs
+
+In rough order of importance:
+
+1. **Make the Figures in the app:** the approval dialog, Open the Scripts, an edited script running as edited, Keep Them / Make Them Again, Write Without Them, and the hand-off to Write the Sections. The command itself has no automated test; the offline test runs the same functions without the dialogs. Add these to the in-app test with `answerApprovals`.
+2. **The in-app test since phase 3's last changes,** with Write the Sections run end to end. Today it only checks that the command is registered.
+3. **The Linux offline test after the figure timeout fix.**
+4. **Live 7:** a full draft with all the phase 5 fixes, checking that each manuscript figure lands in its own section and that no stray files are left.
+5. **A person reviewing a drafted manuscript in the diff view,** applying it and undoing it.
+6. **Claude Code and Codex as drafting models.** These use the user's plan, so ask first.
+7. **Other manuscripts:** a journal template (revtex, elsevier) with a figure-heavy body; a manuscript with `figure*`, subfigures, or `\includegraphics` with no notebook; a project with no notebooks at all.
+8. **Draft the Paper resuming:** stopping mid-sections, then "Write the Other N" and "Rewrite All".
+9. **The ML mode** (`theoremdesk.draft.mode = ml`), which no test runs.
+10. **Installers:** the all-users installer and the interactive setup pages. The `.msi`, macOS and Linux packages aren't built.
+11. **Non-English text and long projects:** materials over the prompt budget, and a manuscript with Unicode in its captions.
