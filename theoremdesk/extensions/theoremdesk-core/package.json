@@ -261,6 +261,12 @@
 				"title": "Draft the Paper: Find the Literature",
 				"category": "TheoremDesk",
 				"icon": "$(book)"
+			},
+			{
+				"command": "theoremdesk.draft.sections",
+				"title": "Draft the Paper: Write the Sections",
+				"category": "TheoremDesk",
+				"icon": "$(edit)"
 			}
 		],
 		"viewsContainers": {

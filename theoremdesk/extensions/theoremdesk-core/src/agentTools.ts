@@ -50,10 +50,50 @@ export function proposeChange(ctx: AgentToolContext, tool: string, a: Record<str
 	}
 	const old = str(a.old_text, 'old_text');
 	const count = before.split(old).length - 1;
+	if (count === 0) {
+		// Small models often copy read_file's indentation into old_text: match line by line, ignoring it.
+		const loose = looseReplace(before, old, String(a.new_text ?? ''));
+		if (loose !== undefined) {
+			return { file, before, after: loose };
+		}
+	}
 	if (count !== 1) {
 		throw new Error(count === 0 ? 'old_text was not found; read the file again' : `old_text appears ${count} times; include more context`);
 	}
 	return { file, before, after: before.replace(old, () => String(a.new_text ?? '')) };
+}
+
+/**
+ * Replace `old` in `text` comparing lines without their leading and
+ * trailing whitespace, when that finds exactly one place. Indentation the
+ * model added to a line of `old_text` is taken off the same line of
+ * `new_text`, and the file's own indentation is kept. Undefined otherwise.
+ */
+export function looseReplace(text: string, old: string, replacement: string): string | undefined {
+	const eol = text.includes('\r\n') ? '\r\n' : '\n';
+	const lines = text.split(/\r?\n/);
+	const want = old.replace(/\r\n/g, '\n').replace(/^\n+|\n+$/g, '').split('\n');
+	if (!want.some((l) => l.trim())) {
+		return undefined;
+	}
+	const same = (i: number) => want.every((w, j) => lines[i + j] !== undefined && lines[i + j].trim() === w.trim());
+	const hits: number[] = [];
+	for (let i = 0; i + want.length <= lines.length; i++) {
+		if (same(i)) {
+			hits.push(i);
+		}
+	}
+	if (hits.length !== 1) {
+		return undefined;
+	}
+	const at = hits[0];
+	const indent = (s: string) => /^\s*/.exec(s)![0];
+	const fresh = replacement.replace(/\r\n/g, '\n').replace(/^\n+|\n+$/g, '').split('\n').map((l, j) => {
+		const theirs = j < want.length ? indent(want[j]) : '';
+		const ours = j < want.length ? indent(lines[at + j]) : '';
+		return theirs !== ours && l.startsWith(theirs) ? ours + l.slice(theirs.length) : l;
+	});
+	return [...lines.slice(0, at), ...fresh, ...lines.slice(at + want.length)].join(eol);
 }
 
 /** The shell run_command uses: PowerShell on Windows, bash (else sh) elsewhere. */

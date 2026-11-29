@@ -1,0 +1,303 @@
+// Tests Draft the Paper, phase 3: writing the sections. The prompt's
+// contents, the checks on each section (citations, numbers, proofs, LaTeX
+// balance), assembling the manuscript, and writing with a fake model.
+
+const assert = require('node:assert/strict');
+const test = require('node:test');
+
+const S = require('../out/draft/sections');
+
+const outline = {
+	title: 'The period of the nonlinear pendulum',
+	summary: 'The period is a complete elliptic integral. Numerics agree to 3.1e-10.',
+	sections: [
+		{ title: 'Introduction', purpose: 'Motivate.', points: ['Small-angle period fails.'], uses: ['B1'], subsections: [] },
+		{ title: 'Related work', purpose: 'Approximations.', points: ['Approximate formulas.'], uses: [], subsections: [] },
+		{ title: 'The exact period', purpose: 'Derive it.', points: ['Quadrature.', 'Elliptic integral.'], uses: ['R1'], subsections: ['Energy'] },
+		{ title: 'Conclusion', purpose: 'Sum up.', points: ['Exact.'], uses: ['T1'], subsections: [] },
+	],
+	results: [
+		{ label: 'prop:period', kind: 'proposition', statement: 'T = 4 sqrt(L/g) K(k).', evidence: 'computed', materials: ['R1'], lean_name: '' },
+		{ label: 'thm:energy', kind: 'theorem', statement: 'Energy is conserved.', evidence: 'conjectured', materials: ['T1'], lean_name: 'Pendulum.energy_conserved' },
+	],
+	literature: { introduction: { hook: '', gap: '', queries: ['x'] }, related_work: [], named_works: [] },
+	figures: [],
+};
+const materials = {
+	version: 1,
+	root: '/p',
+	manuscript: { file: 'manuscript/main.tex', sections: [] },
+	items: [
+		{ id: 'B1', kind: 'brief', source: 'README.md', title: 'Brief', text: 'Period of the pendulum.' },
+		{ id: 'R1', kind: 'result', source: 'nb.ipynb', title: 'Notebook', text: 'max relative difference 3.1e-10; theta0 = 2.5 rad' },
+		{ id: 'T1', kind: 'theorem', source: 'Basic.lean', title: 'theorem Pendulum.energy_conserved', text: 'energy sol t = energy sol 0', leanName: 'Pendulum.energy_conserved', proven: false },
+		{ id: 'P1', kind: 'paper', source: 'references.bib', title: 'Bender', text: 'paper 0.777', key: 'bender2007' },
+	],
+	notes: [],
+};
+const citations = [
+	{ key: 'bender2007', title: 'Complex trajectories', authors: ['C. Bender'], year: 2007, venue: 'J. Phys. A', use: 'Introduction', section: 'introduction', abstract: 'We study complex pendulum trajectories with 0.25 accuracy.' },
+	{ key: 'lima2006', title: 'Approximations', authors: ['F. Lima'], year: 2006, venue: 'Am. J. Phys.', use: 'Approximations', section: 'related_work', abstract: 'An approximate formula good to 0.1 percent.' },
+];
+const ctx = (written = new Map()) => ({ outline, materials, citations, written });
+
+test('the prompt: the section, its materials, results with support, its papers, earlier openings', () => {
+	const written = new Map([[0, '\\section{Introduction}\nThe pendulum is old.\n\nMore text here.']]);
+	const [system, user] = S.sectionMessages(ctx(written), 2);
+	assert.match(system.content, /\\label\{<its label>\}/);
+	assert.match(system.content, /Never a proof environment/);
+	assert.match(user.content.split('\n').find((l) => /<- write this one/.test(l)), /3\. The exact period/);
+	assert.match(user.content, /### R1: Notebook/);
+	assert.doesNotMatch(user.content, /### B1/, 'only the section’s own materials in full');
+	assert.match(user.content, /prop:period \(proposition; computed symbolically/);
+	assert.match(user.content, /thm:energy \(theorem; conjectured \(not established\); Lean: Pendulum.energy_conserved/);
+	assert.match(user.content, /bender2007/);
+	assert.match(user.content, /lima2006/, 'a body section may cite every paper');
+	assert.match(user.content, /The pendulum is old\./);
+	assert.match(user.content, /Subsections: Energy/);
+	// The introduction gets the introduction's papers; related work its own.
+	assert.doesNotMatch(S.sectionMessages(ctx(), 0)[1].content, /lima2006/);
+	assert.doesNotMatch(S.sectionMessages(ctx(), 1)[1].content, /bender2007/);
+});
+
+test('the answer: the latex block, without document-level commands', () => {
+	const reply = 'Here it is:\n```latex\n\\documentclass{article}\n\\usepackage{x}\n\\begin{document}\n\\section{The exact period}\nText.\n\\bibliography{references}\n\\end{document}\n```\nDone.';
+	assert.equal(S.extractSection(reply, 'The exact period'), '\\section{The exact period}\nText.\n');
+	assert.equal(S.extractSection('Just text, no section.', 'Results'), '\\section{Results}\nJust text, no section.\n');
+	// A reply cut off inside its code block still yields the section.
+	assert.equal(S.extractSection('```latex\n\\section{A}\nCut off', 'A'), '\\section{A}\nCut off\n');
+});
+
+test('citations: unknown keys are removed and an empty \\cite goes', () => {
+	const r = S.checkCitations('As shown~\\cite{bender2007,fake2020}. Also \\cite{made2021}. And \\citep[p.~3]{lima2006}.', new Set(['bender2007', 'lima2006']));
+	assert.equal(r.tex, 'As shown~\\cite{bender2007}. Also. And \\citep[p.~3]{lima2006}.');
+	assert.equal(r.changes.length, 2);
+	assert.match(r.changes.join(' '), /fake2020/);
+	assert.match(r.changes.join(' '), /made2021/);
+	// A result's label cited by mistake becomes a \ref.
+	const l = S.checkCitations('By~\\cite{prop:period,bender2007} and $-kq$ \\cite{thm:energy}.', new Set(['bender2007']), new Map([['prop:period', 'Proposition'], ['thm:energy', 'Theorem']]));
+	assert.equal(l.tex, 'By~\\cite{bender2007}, (Proposition~\\ref{prop:period}) and $-kq$ (Theorem~\\ref{thm:energy}).');
+	assert.equal(l.changes.length, 2);
+});
+
+test('numbers: by value in any notation, 5% tolerance; others are marked', () => {
+	assert.deepEqual(S.numbersIn('3.1e-10 and 3.1\\times 10^{-10} and 3.1 × 10^-10, 2.5, 42, 2026'), [3.1e-10, 3.1e-10, 3.1e-10, 2.5]);
+	assert.ok(S.knownNumber(2.6, [2.5]));
+	assert.ok(!S.knownNumber(2.7, [2.5]));
+	const known = S.numbersIn('3.1e-10 2.5');
+	const r = S.checkNumbers('The difference is $3.1\\times 10^{-10}$ at $\\theta_0 = 2.5$.\nIt is 7.25 times faster.\nSee Sec.~4 and \\label{eq:1.5}.', known);
+	const lines = r.tex.split('\n');
+	assert.doesNotMatch(lines[0], /TheoremDesk/);
+	assert.match(lines[1], /% TheoremDesk: check this number \(7\.25\)/);
+	assert.doesNotMatch(lines[2], /TheoremDesk/, 'labels and integers are not numbers to check');
+	assert.equal(r.changes.length, 1);
+	// 1.9\text{e-}9 is one number (the live run's conclusion wrote it so).
+	assert.equal(S.checkNumbers('drift $6.0\\text{e-}10$ and $1.9\\mathrm{e}{-9}$', S.numbersIn('6.0e-10 1.9e-9')).changes.length, 0);
+});
+
+test('proofs: no proof of a conjecture, no Lean claims without a Lean proof', () => {
+	const tex = '\\begin{theorem}\\label{thm:energy}\nEnergy is conserved.\n\\end{theorem}\n\\begin{proof}\nObvious.\n\\end{proof}\nThis is formally verified in Lean.\n\\begin{proposition}\\label{prop:period}\nT.\n\\end{proposition}\n\\begin{proof}\nCompute.\n\\end{proof}';
+	const r = S.checkProofs(tex, outline.results);
+	assert.equal(r.changes.length, 2);
+	assert.match(r.changes[0], /thm:energy is conjectured.*gives it a proof/);
+	assert.match(r.tex, /\\label\{thm:energy\} % TheoremDesk: conjectured/);
+	assert.match(r.tex, /verified in Lean\. % TheoremDesk: no result is proven in Lean/);
+	assert.doesNotMatch(r.tex, /\\label\{prop:period\} %/);
+	// A conjecture stated as one is fine; Lean wording is fine when a result is proven in Lean.
+	const ok = S.checkProofs('\\begin{conjecture}\\label{thm:energy}\nE.\n\\end{conjecture}\nVerified in Lean as \\texttt{X}.', [{ ...outline.results[1] }, { ...outline.results[0], evidence: 'proven_in_lean' }]);
+	assert.equal(ok.changes.length, 0);
+	// The label just after \end{theorem}, as the local model wrote it in a live run.
+	const after = S.checkProofs('\\begin{theorem}[Energy Conservation]\nE.\n\\end{theorem}\n\\label{thm:energy}\n', outline.results);
+	assert.equal(after.changes.length, 1);
+	assert.match(after.changes[0], /states it as a theorem/);
+	// Honest wording about Lean is not a claim.
+	for (const honest of ['Energy conservation is stated but not yet proven in Lean.', 'It remains to be formalised in Lean.', 'A proof in Lean 4 is future work.']) {
+		assert.equal(S.checkProofs(honest, outline.results).changes.length, 0, honest);
+	}
+	assert.equal(S.checkProofs('The result is proven in Lean.', outline.results).changes.length, 1);
+	// What the local model wrote in a live run, with nothing proven in Lean.
+	assert.ok(S.claimsLean('This work formalizes both systems within the Lean theorem prover and verifies their dynamics.'));
+	assert.ok(S.claimsLean('verifying their dynamics through symbolic computation within the Lean theorem prover'));
+	assert.ok(!S.claimsLean('We use Lean notation for clarity.'));
+});
+
+test('LaTeX balance: environments, braces, display and inline maths', () => {
+	assert.equal(S.latexProblem('\\section{A}\n\\begin{equation}x\\end{equation}\n% \\begin{x}\n50\\% of {a}'), undefined);
+	assert.match(S.latexProblem('\\begin{theorem}\nx\n\\end{proposition}'), /\\begin\{theorem\} on line 1 is closed by \\end\{proposition\} on line 3/);
+	assert.match(S.latexProblem('\\begin{proof}\nx'), /never closed/);
+	assert.match(S.latexProblem('\\end{proof}'), /no matching/);
+	assert.match(S.latexProblem('\\textbf{a'), /never closed/);
+	assert.match(S.latexProblem('a}'), /line 1 with no matching/);
+	assert.match(S.latexProblem('\\[ x'), /Display maths/);
+	assert.match(S.latexProblem('$x'), /odd number/);
+	assert.equal(S.latexProblem('costs \\$5 and \\{set\\}'), undefined);
+	assert.equal(S.tidyLatex('\\texttt{Pendulum.energy_conserved} and $a_1$'), '\\texttt{Pendulum.energy\\_conserved} and $a_1$');
+	// What the local model wrote in a live run: align inside equation, and a kind as the result's name.
+	assert.equal(S.tidyLatex('\\begin{equation}\n  \\label{eq:eom}\n  \\begin{align}\n    a &= b\n  \\end{align}\n\\end{equation}'), '\\begin{align}\\label{eq:eom}\n\n    a &= b\n  \\end{align}');
+	assert.equal(S.tidyLatex('\\begin{result}[numerical_result]\nx\n\\end{result} \\begin{theorem}[Energy]'), '\\begin{result}\nx\n\\end{result} \\begin{theorem}[Energy]');
+	assert.match(S.theoremPreamble('', '\\begin{result}x\\end{result}'), /\\newtheorem\{result\}\{Result\}/);
+	// Underscores in text are escaped; in maths, names and comments they stay.
+	assert.equal(
+		S.escapeTextUnderscores('The energy_conserved result, $a_1$, \\(b_2\\), \\label{thm:a_b}, \\ref{x_y}, \\texttt{c_d} % e_f\n\\begin{align}\nx_1 &= y\n\\end{align}\nand \\$5 g_h $$z_3$$.'),
+		'The energy\\_conserved result, $a_1$, \\(b_2\\), \\label{thm:a_b}, \\ref{x_y}, \\texttt{c_d} % e_f\n\\begin{align}\nx_1 &= y\n\\end{align}\nand \\$5 g\\_h $$z_3$$.',
+	);
+	assert.equal(S.plainRefs('\\usepackage{amsmath}', 'see \\cref{a} and \\Cref{b}, \\autoref{c}').body, 'see \\ref{a} and \\ref{b}, \\ref{c}');
+	assert.equal(S.plainRefs('\\usepackage[capitalize]{cleveref}\\usepackage{hyperref}', '\\cref{a} \\autoref{c}').changed, false);
+});
+
+const REVTEX = `\\documentclass[aps,prl,reprint]{revtex4-2}
+\\usepackage{amsmath}
+
+\\begin{document}
+
+\\title{The pendulum}
+\\author{A. Author}
+\\begin{abstract}
+Write a short summary.
+\\end{abstract}
+
+\\maketitle
+
+\\section{Introduction}
+Old text.
+
+\\section{Results}
+Old results.
+
+\\nocite{bender2007}
+\\bibliography{references}
+
+\\end{document}
+`;
+
+test('assembly: keeps the preamble, title block and bibliography; replaces body and abstract', () => {
+	const sections = [
+		{ index: 1, tex: '\\section{Exact}\n\\begin{proposition}\\label{prop:period}\nT.\n\\end{proposition}\n\\begin{proof}\nx\n\\end{proof}' },
+		{ index: 0, tex: '\\section{Introduction}\nNew text.' },
+	];
+	const a = S.assembleManuscript(REVTEX, sections, 'A new abstract.');
+	assert.match(a.text, /\\title\{The pendulum\}/);
+	assert.match(a.text, /\\begin\{abstract\}\nA new abstract\.\n\\end\{abstract\}/);
+	assert.doesNotMatch(a.text, /Old text|Old results|Write a short summary/);
+	assert.ok(a.text.indexOf('New text') < a.text.indexOf('\\section{Exact}'), 'sections in outline order');
+	assert.match(a.text, /\\section\{Exact\}[\s\S]*\\nocite\{bender2007\}\n\\bibliography\{references\}\n\n\\end\{document\}/);
+	assert.match(a.text, /\\usepackage\{amsthm\}\n\\newtheorem\{proposition\}\{Proposition\}\n[\s\S]*\\begin\{document\}/);
+	// The spans map manuscript lines back to sections.
+	const lines = a.text.split('\n');
+	for (const s of a.spans) {
+		assert.match(lines[s.start - 1], /^\\section\{/);
+	}
+	const exact = a.spans.find((s) => s.index === 1);
+	assert.deepEqual(S.sectionAtLine(a.spans, exact.start + 2), { index: 1, line: 3 });
+	assert.equal(S.sectionAtLine(a.spans, 1), undefined);
+	// No sections after the abstract: added before the bibliography.
+	const bare = S.assembleManuscript('\\documentclass{article}\n\\begin{document}\nHello.\n\\bibliography{r}\n\\end{document}\n', [{ index: 0, tex: '\\section{A}\nB.' }]);
+	assert.match(bare.text, /Hello\.\n\n\\section\{A\}\nB\.\n\n\\bibliography\{r\}/);
+	assert.equal(bare.notes.length, 1);
+	// Comments in the preamble and body (the reference template has them) don't shift where it cuts.
+	const commented = REVTEX.replace('\\usepackage{amsmath}', '\\usepackage{amsmath}\n% A comment, with a long tail of text that is not code.\n\\newcommand{\\x}{y}% trailing comment').replace('Old text.', 'Old text. % \\section{Not one}');
+	const c = S.assembleManuscript(commented, sections, 'A new abstract.');
+	assert.match(c.text, /% A comment, with a long tail of text that is not code\.\n\\newcommand\{\\x\}\{y\}% trailing comment\n/);
+	assert.match(c.text, /\\newtheorem\{proposition\}\{Proposition\}\n\n\\begin\{document\}\n\n\\title\{The pendulum\}/);
+	assert.match(c.text, /\\begin\{abstract\}\nA new abstract\.\n\\end\{abstract\}\n\n\\maketitle\n\n\\section\{Introduction\}\nNew text\./);
+	assert.doesNotMatch(c.text, /Old text/);
+});
+
+test('theorem preamble: only what is missing, numbered together', () => {
+	assert.equal(S.theoremPreamble('\\usepackage{amsthm}\n\\newtheorem{theorem}{Theorem}', '\\begin{theorem}x\\end{theorem}\\begin{proof}\\end{proof}'), '');
+	const p = S.theoremPreamble('\\usepackage{amsthm}\n\\newtheorem{theorem}{Theorem}', '\\begin{theorem}\\end{theorem}\\begin{lemma}\\end{lemma}\\begin{definition}\\end{definition}');
+	assert.match(p, /\\newtheorem\{lemma\}\[theorem\]\{Lemma\}/);
+	assert.match(p, /\\theoremstyle\{definition\}\n\\newtheorem\{definition\}\[theorem\]\{Definition\}/);
+	assert.doesNotMatch(p, /usepackage\{amsthm\}/);
+	assert.match(S.theoremPreamble('', '\\begin{proof}x\\end{proof}'), /\\usepackage\{amsthm\}/);
+	assert.equal(S.theoremPreamble('', 'plain text'), '');
+});
+
+test('compile errors: found by file and line', () => {
+	const out = 'Did not compile.\n./main.tex:57: Undefined control sequence.\n! Emergency stop.';
+	assert.deepEqual(S.firstLatexError(out, 'main.tex'), { line: 57, message: 'Undefined control sequence.' });
+	assert.deepEqual(S.firstLatexError('C:\\tmp\\x\\main.tex:3: Missing $ inserted.', 'main.tex'), { line: 3, message: 'Missing $ inserted.' });
+	assert.equal(S.firstLatexError('Compiled main.pdf.', 'main.tex'), undefined);
+});
+
+test('saved sections: resumed only for the same outline section', () => {
+	const text = `${S.sectionHeader('The exact period')}\\section{The exact period}\nX.\n`;
+	assert.equal(S.savedSection(text, 'The exact period'), '\\section{The exact period}\nX.\n');
+	assert.equal(S.savedSection(text, 'Another title'), undefined);
+	assert.equal(S.sectionFileName(2, 'The exact period: elliptic K(k)!'), '03-the-exact-period-elliptic-k-k.tex');
+});
+
+function fakeModel(replies) {
+	const calls = [];
+	return {
+		model: 'fake',
+		calls,
+		async chat(messages) {
+			calls.push(messages);
+			const r = replies.shift();
+			return { content: r, toolCalls: [], finishReason: 'stop' };
+		},
+	};
+}
+
+test('writing a section: checked, and retried once when its LaTeX does not balance', async () => {
+	const bad = '```latex\n\\section{The exact period}\n\\begin{proposition}\\label{prop:period}\nT~\\cite{fake1}.\n\\end{theorem}\n```';
+	const good = '```latex\n\\section{The exact period}\n\\begin{proposition}\\label{prop:period}\nT~\\cite{bender2007,fake1}, at 9.99.\n\\end{proposition}\n```';
+	const model = fakeModel([bad, good]);
+	const w = await S.writeSection(model, ctx(), 2);
+	assert.equal(model.calls.length, 2);
+	assert.match(model.calls[1].at(-1).content, /closed by \\end\{theorem\}/);
+	assert.equal(w.problem, undefined);
+	assert.match(w.tex, /\\cite\{bender2007\}, at 9\.99\. % TheoremDesk: check this number \(9\.99\)/);
+	assert.match(w.changes[0], /Rewritten once/);
+	assert.ok(w.changes.some((c) => /fake1/.test(c)));
+	// A good first answer is kept with one call.
+	const once = fakeModel(['```latex\n\\section{Introduction}\nFine.\n```']);
+	const w2 = await S.writeSection(once, ctx(), 0);
+	assert.equal(once.calls.length, 1);
+	assert.deepEqual(w2.changes, []);
+});
+
+test('the abstract: plain text, no citations, numbers checked', async () => {
+	const model = fakeModel(['**Abstract:** We find the period~\\cite{bender2007}. It agrees to 3.1e-10 and 4.4.']);
+	const a = await S.writeAbstract(model, ctx(new Map([[0, '\\section{Introduction}\nX.']])));
+	assert.match(a.tex, /^We find the period\. It agrees to 3\.1e-10 and 4\.4\. % TheoremDesk: check this number \(4\.4\)/);
+	assert.equal(a.changes.length, 2);
+});
+
+test('compile and fix: an error goes back to its section, at most twice per section', async () => {
+	const written = [
+		{ index: 0, title: 'Introduction', tex: '\\section{Introduction}\nFine.', changes: [] },
+		{ index: 2, title: 'The exact period', tex: '\\section{The exact period}\nLine two.\n\\badmacro here.', changes: ['earlier'] },
+	];
+	const compiles = [];
+	const compile = async (text) => {
+		compiles.push(text);
+		const bad = text.split('\n').findIndex((l) => l.includes('\\badmacro'));
+		return bad >= 0 ? `Did not compile.\n./main.tex:${bad + 1}: Undefined control sequence.` : 'Compiled manuscript/main.pdf.';
+	};
+	const model = fakeModel(['```latex\n\\section{The exact period}\nLine two.\nFixed here.\n```']);
+	const r = await S.compileAndFix(model, ctx(), REVTEX, written, 'Abs.', compile, { fileName: 'main.tex' });
+	assert.equal(r.compiled, true);
+	assert.equal(compiles.length, 2);
+	assert.match(model.calls[0][1].content, /Line 3 of the section: \\badmacro here\.\npdflatex: Undefined control sequence\./);
+	assert.match(r.assembled.text, /Fixed here\./);
+	const fixed = r.written.find((w) => w.index === 2);
+	assert.deepEqual(fixed.changes.slice(0, 2), ['earlier', 'Fixed for pdflatex: Line 3 of the section: \\badmacro here.']);
+	// A model that never fixes it: two attempts, then the report.
+	const stubborn = fakeModel(['```latex\n\\section{The exact period}\n\\badmacro\n```', '```latex\n\\section{The exact period}\n\\badmacro\n```']);
+	const r2 = await S.compileAndFix(stubborn, ctx(), REVTEX, written, undefined, compile, { fileName: 'main.tex' });
+	assert.equal(r2.compiled, false);
+	assert.equal(stubborn.calls.length, 2);
+	// An error outside the sections (the preamble) isn't sent to the model.
+	const none = fakeModel([]);
+	const r3 = await S.compileAndFix(none, ctx(), REVTEX, written, undefined, async () => "Did not compile.\n./main.tex:1: LaTeX Error: File `x.sty' not found.", { fileName: 'main.tex' });
+	assert.equal(r3.compiled, false);
+	assert.equal(none.calls.length, 0);
+	// No LaTeX at all.
+	const r4 = await S.compileAndFix(none, ctx(), REVTEX, written, undefined, async () => {
+		throw new Error('spawn pdflatex ENOENT');
+	}, { fileName: 'main.tex' });
+	assert.equal(r4.compiled, undefined);
+	assert.match(r4.report, /ENOENT/);
+});

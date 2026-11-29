@@ -1,6 +1,7 @@
-// Draft the Paper, in the app. Phase 1: gather the project's materials
-// (the author checks them), then write the outline (the author reviews
-// it). Everything is saved in .theoremdesk/draft/, so each stage can be
+// Draft the Paper, in the app: gather the project's materials (the author
+// checks them), write the outline (the author reviews it), find the
+// literature (the author picks the papers), then write the sections (the
+// author reviews the new manuscript as a diff). Everything is saved in .theoremdesk/draft/, so each stage can be
 // redone or edited before the next. The stages' logic is in draft/.
 //
 // The model: the one chosen for drafting (theoremdesk.draft.model), which
@@ -10,11 +11,16 @@
 // local model TheoremDesk recommends connecting Claude or ChatGPT first.
 
 import * as fs from 'fs';
+import * as os from 'os';
 import * as path from 'path';
 import * as vscode from 'vscode';
+import { createAgentTools } from './agentTools';
 import { CliAgent, CliJsonModel, findCli } from './cliModels';
 import { gatherMaterials, Materials, materialsMarkdown } from './draft/materials';
-import { applyLiterature, findLiterature, LiteraturePaper, LiteratureResult, literatureMarkdown } from './draft/literature';
+import { applyLiterature, CitationEntry, findLiterature, LiteraturePaper, LiteratureResult, literatureMarkdown } from './draft/literature';
+import { CompileResult, compileAndFix, savedSection, SectionCheck, SectionContext, sectionFileName, sectionHeader, sectionsMarkdown, WrittenSection, writeAbstract, writeSection } from './draft/sections';
+import { applyEdit, readText, reviewProposal } from './editReview';
+import { findBundledTools } from './tools';
 import { generateOutline, Outline, outlineMarkdown } from './draft/outline';
 import { Paper, SourceId } from './literature';
 import { embeddingQuery } from './llm';
@@ -31,6 +37,12 @@ Anything the paper should say that the project's files don't: the main
 idea in your words, results not in a notebook or Lean file, what to stress,
 what to leave out. Then run **Draft the Paper** again to gather it.
 `;
+
+const nodeFs = {
+	exists: (f: string) => fs.existsSync(f),
+	readFile: (f: string) => (fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : undefined),
+	listDir: (d: string) => (fs.existsSync(d) ? fs.readdirSync(d) : []),
+};
 
 function root(): string | undefined {
 	return vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
@@ -276,17 +288,196 @@ export class DraftCommands {
 		fs.writeFileSync(path.join(dir, 'state.json'), JSON.stringify({ version: 1, stage: 'literature', model: model.model, updated: new Date().toISOString(), papers: applied.citations.length, added: applied.added }, null, 1));
 		await vscode.commands.executeCommand('markdown.showPreview', vscode.Uri.file(path.join(dir, 'literature.md')));
 		const library = 'Read Them into the Library';
+		const write = 'Write the Sections';
 		const choice = await vscode.window.showInformationMessage(
 			`${applied.citations.length} papers are on the reading list; ${applied.added.length} were added to ${path.basename(bibFile)}. Writing the sections comes next.`,
+			write,
 			...(this.addToLibrary && applied.added.length ? [library] : []),
 		);
-		if (choice === library && this.addToLibrary) {
+		if (choice === write) {
+			await this.sections();
+		} else if (choice === library && this.addToLibrary) {
 			const fresh = result.groups.flatMap((g) => g.papers.filter((p) => p.selected && !p.existingKey).map((p) => p.paper));
 			void (async () => {
 				for (const p of fresh) {
 					await this.addToLibrary!(p);
 				}
 			})();
+		}
+	}
+
+	/**
+	 * Stage 3: the sections, one at a time, each checked and saved in
+	 * .theoremdesk/draft/sections/ (so a stopped run resumes); then the
+	 * abstract, the manuscript assembled and compiled in a copy (errors sent
+	 * back to the section they're in), and the new manuscript shown as a diff
+	 * to apply, undoably.
+	 */
+	async sections(): Promise<void> {
+		const r = root();
+		if (!r) {
+			return;
+		}
+		const dir = draftDir(r);
+		let materials: Materials;
+		let outline: Outline;
+		try {
+			materials = JSON.parse(fs.readFileSync(path.join(dir, 'materials.json'), 'utf8')) as Materials;
+			outline = JSON.parse(fs.readFileSync(path.join(dir, 'outline.json'), 'utf8')) as Outline;
+		} catch {
+			void vscode.window.showWarningMessage('Write the outline first (Draft the Paper): the sections follow it.');
+			return;
+		}
+		let citations: CitationEntry[] = [];
+		try {
+			citations = JSON.parse(fs.readFileSync(path.join(dir, 'citations.json'), 'utf8')) as CitationEntry[];
+		} catch {
+			const find = 'Find the Literature';
+			const without = 'Write Without Citations';
+			const pick = await vscode.window.showWarningMessage('There is no reading list yet, so the sections would cite nothing.', { modal: true }, find, without);
+			if (pick === find) {
+				await this.literature();
+				return;
+			}
+			if (pick !== without) {
+				return;
+			}
+		}
+		const manuscript = path.join(r, materials.manuscript?.file ?? 'manuscript/main.tex');
+		if (!fs.existsSync(manuscript)) {
+			void vscode.window.showWarningMessage(`The manuscript ${materials.manuscript?.file ?? 'manuscript/main.tex'} is missing. Run Draft the Paper again to gather the materials.`);
+			return;
+		}
+
+		// Resume: sections already written for this outline are kept, unless the author asks otherwise.
+		const sectionsDir = path.join(dir, 'sections');
+		const files = outline.sections.map((s, i) => path.join(sectionsDir, sectionFileName(i, s.title)));
+		const saved = outline.sections.map((s, i) => savedSection(fs.existsSync(files[i]) ? fs.readFileSync(files[i], 'utf8') : undefined, s.title));
+		const done = saved.filter((s) => s !== undefined).length;
+		let rewrite = false;
+		if (done) {
+			const resume = done === outline.sections.length ? 'Use Them' : `Write the Other ${outline.sections.length - done}`;
+			const all = 'Rewrite All';
+			const pick = await vscode.window.showInformationMessage(`${done} of ${outline.sections.length} sections are already written for this outline.`, { modal: true, detail: 'Edit them in .theoremdesk/draft/sections/ before assembling, if you like.' }, resume, all);
+			if (!pick) {
+				return;
+			}
+			rewrite = pick === all;
+		}
+		const model = await this.model();
+		if (!model) {
+			return;
+		}
+		let checks: Record<string, string[]> = {};
+		try {
+			checks = JSON.parse(fs.readFileSync(path.join(sectionsDir, 'checks.json'), 'utf8'));
+		} catch {
+			// none yet
+		}
+		const mode = config().get<'math-physics' | 'ml'>('mode', 'math-physics');
+		const ctx: SectionContext = { outline, materials, citations, written: new Map(), mode };
+		const started = Date.now();
+		let result: { written: WrittenSection[]; abstract: SectionCheck; compiled: CompileResult } | undefined;
+		try {
+			result = await vscode.window.withProgress(
+				{ location: vscode.ProgressLocation.Notification, title: `Writing the sections with ${model.model}`, cancellable: true },
+				async (progress, token) => {
+					const abort = new AbortController();
+					token.onCancellationRequested(() => abort.abort());
+					const written: WrittenSection[] = [];
+					fs.mkdirSync(sectionsDir, { recursive: true });
+					for (const [i, s] of outline.sections.entries()) {
+						const old = rewrite ? undefined : saved[i];
+						if (old !== undefined) {
+							written.push({ index: i, title: s.title, tex: old, changes: checks[files[i]] ?? [] });
+						} else {
+							progress.report({ message: `section ${i + 1} of ${outline.sections.length}: ${s.title}${this.isLocal(model) ? ' (a few minutes each with the local model)' : ''}` });
+							const w = await writeSection(model, ctx, i, abort.signal);
+							fs.writeFileSync(files[i], `${sectionHeader(s.title)}${w.tex}`);
+							checks[files[i]] = w.changes;
+							fs.writeFileSync(path.join(sectionsDir, 'checks.json'), JSON.stringify(checks, null, 1));
+							written.push(w);
+						}
+						ctx.written.set(i, written[written.length - 1].tex);
+					}
+					progress.report({ message: 'the abstract' });
+					const abstract = await writeAbstract(model, ctx, abort.signal);
+					const main = readText(manuscript);
+					const compiled = await compileAndFix(model, ctx, main, written, abstract.tex, (text) => this.compileCopy(manuscript, text, abort.signal), {
+						fileName: path.basename(manuscript),
+						signal: abort.signal,
+						onProgress: (message) => progress.report({ message }),
+					});
+					// Keep the fixes in the saved sections.
+					for (const w of compiled.written) {
+						fs.writeFileSync(files[w.index], `${sectionHeader(w.title)}${w.tex}`);
+						checks[files[w.index]] = w.changes;
+					}
+					fs.writeFileSync(path.join(sectionsDir, 'checks.json'), JSON.stringify(checks, null, 1));
+					return { written: compiled.written, abstract, compiled };
+				},
+			);
+		} catch (error) {
+			if (!/abort/i.test(String(error))) {
+				void vscode.window.showErrorMessage(`Couldn't write the sections: ${(error as Error).message}`);
+			} else {
+				void vscode.window.showInformationMessage('Stopped. The sections written so far are saved; run Write the Sections again to continue.');
+			}
+			return;
+		}
+		const { written, abstract, compiled } = result;
+		const notes = [...compiled.assembled.notes];
+		if (compiled.compiled === true) {
+			const undef = [...new Set([...compiled.report.matchAll(/(Reference|Citation) `([^']+)'[^\n]*undefined/g)].map((m) => `${m[1].toLowerCase()} \`${m[2]}\``))];
+			notes.push(undef.length ? `The manuscript compiles with pdflatex, but ${undef.length === 1 ? 'one reference is' : `${undef.length} references are`} undefined (shown as ?? in the PDF): ${undef.join(', ')}.` : 'The manuscript compiles with pdflatex.');
+		} else if (compiled.compiled === false) {
+			notes.push(`The manuscript does not compile yet:\n\n\`\`\`\n${compiled.report.slice(0, 1500)}\n\`\`\``);
+		} else {
+			notes.push(compiled.report);
+		}
+		notes.push(`Took ${Math.round((Date.now() - started) / 60000)} min with ${model.model}.`);
+		fs.writeFileSync(path.join(dir, 'main.tex'), compiled.assembled.text);
+		fs.writeFileSync(path.join(dir, 'sections.md'), sectionsMarkdown(outline.title, written, notes, abstract.changes));
+		fs.writeFileSync(path.join(dir, 'state.json'), JSON.stringify({ version: 1, stage: 'sections', model: model.model, updated: new Date().toISOString(), sections: written.length, compiles: compiled.compiled ?? null }, null, 1));
+		await vscode.commands.executeCommand('markdown.showPreview', vscode.Uri.file(path.join(dir, 'sections.md')));
+
+		const rel = vscode.workspace.asRelativePath(manuscript);
+		const flagged = written.reduce((n, w) => n + w.changes.length, 0) + abstract.changes.length;
+		const apply = 'Apply';
+		const choice = await reviewProposal(manuscript, compiled.assembled.text, 'the drafted sections', async () =>
+			vscode.window.showInformationMessage(
+				`Apply the drafted sections to ${rel}?`,
+				{
+					modal: true,
+					detail: `The new manuscript is open as a diff: the right side is what ${path.basename(manuscript)} will be. ${compiled.compiled === true ? 'It compiles. ' : compiled.compiled === false ? "It doesn't compile yet (see sections.md). " : ''}${flagged ? `TheoremDesk's checks made or flagged ${flagged} change${flagged === 1 ? '' : 's'}, listed in sections.md; lines to check are marked % TheoremDesk. ` : ''}You can undo it afterwards with Ctrl+Z in the file.`,
+				},
+				apply,
+			),
+		);
+		if (choice === apply) {
+			await applyEdit(manuscript, compiled.assembled.text);
+			void vscode.window.showInformationMessage(`The draft is in ${rel}. Check the lines marked % TheoremDesk, then compile it with the Run button.`);
+		} else {
+			void vscode.window.showInformationMessage('Not applied. The assembled draft is saved in .theoremdesk/draft/main.tex, and the sections in .theoremdesk/draft/sections/.');
+		}
+	}
+
+	private isLocal(model: JsonModel): boolean {
+		return !(model instanceof CliJsonModel) && this.providers.current() === 'local';
+	}
+
+	/** Compile `text` as the manuscript, in a temporary copy of its folder, with the agent's compile_latex tool. */
+	private async compileCopy(manuscript: string, text: string, signal?: AbortSignal): Promise<string> {
+		const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'td-draft-compile-'));
+		try {
+			const folder = path.join(temp, 'manuscript');
+			fs.cpSync(path.dirname(manuscript), folder, { recursive: true, filter: (src) => !/\.(pdf|aux|log|bbl|blg|out|synctex\.gz|fls|fdb_latexmk)$/.test(src) });
+			fs.writeFileSync(path.join(folder, path.basename(manuscript)), text);
+			const bundled = findBundledTools(vscode.env.appRoot, process.platform, nodeFs);
+			const tool = createAgentTools({ root: temp, python: '', sources: [], texBin: bundled?.texBin }).find((t) => t.name === 'compile_latex')!;
+			return await tool.run({ path: `manuscript/${path.basename(manuscript)}` }, signal ?? new AbortController().signal);
+		} finally {
+			fs.rmSync(temp, { recursive: true, force: true });
 		}
 	}
 

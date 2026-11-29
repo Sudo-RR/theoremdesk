@@ -201,6 +201,49 @@ async function main() {
 					unknown.length === 0,
 				`${((Date.now() - t4) / 1000).toFixed(0)} s; ${outline.sections.length} sections (${outline.sections.map((s) => s.title).join(' | ')}); ${outline.results.length} results (${outline.results.map((r) => `${r.label}: ${r.evidence}`).join(', ')}); numbers stated ${stated.length}, not in the materials ${unknown.length ? unknown.join(', ') : 'none'}; ${corrections.length} corrections`,
 			);
+
+			// Phase 3: write the section that presents the most results, check
+			// it, and compile the manuscript with it, fixing errors as the
+			// command does (in a copy of the manuscript folder).
+			const SE = require(path.join(out, 'draft', 'sections.js'));
+			const { createAgentTools } = require(path.join(out, 'agentTools.js'));
+			const citations = materials.items.filter((i) => i.kind === 'paper' && i.key).map((i) => ({ key: i.key, title: i.title, authors: [], year: 0, venue: '', use: 'Background', section: 'introduction', abstract: '' }));
+			const ctx = { outline, materials, citations, written: new Map() };
+			const presents = (s) => outline.results.filter((r) => r.materials.some((m) => s.uses.includes(m))).length;
+			// A body section (not the introduction or conclusion, which draw on everything).
+			const body = outline.sections.map((s, i) => i).filter((i) => i > 0 && i < outline.sections.length - 1 && !/conclu|discuss|summary|outlook/i.test(outline.sections[i].title));
+			const index = (body.length ? body : [0]).reduce((best, i) => (presents(outline.sections[i]) > presents(outline.sections[best]) ? i : best), (body.length ? body : [0])[0]);
+			const t5 = Date.now();
+			const section = await SE.writeSection(client, ctx, index);
+			const manuscript = path.join(project, materials.manuscript.file);
+			const fs3 = require('fs');
+			const texRoot = path.join(resources, 'tools', 'tinytex', 'bin');
+			const texBin = path.join(texRoot, fs3.readdirSync(texRoot)[0]);
+			const compile = async (text) => {
+				const temp = fs3.mkdtempSync(path.join(require('os').tmpdir(), 'td-draft-compile-'));
+				try {
+					fs3.cpSync(path.dirname(manuscript), path.join(temp, 'manuscript'), { recursive: true });
+					fs3.writeFileSync(path.join(temp, 'manuscript', path.basename(manuscript)), text);
+					const tool = createAgentTools({ root: temp, python: '', sources: [], texBin }).find((t) => t.name === 'compile_latex');
+					return await tool.run({ path: `manuscript/${path.basename(manuscript)}` });
+				} finally {
+					fs3.rmSync(temp, { recursive: true, force: true });
+				}
+			};
+			const compiled = await SE.compileAndFix(client, ctx, fs3.readFileSync(manuscript, 'utf8'), [section], undefined, compile, { fileName: path.basename(manuscript) });
+			const final = compiled.written[0];
+			const labels = [...final.tex.matchAll(/\\label\{([^}]+)\}/g)].map((m) => m[1]).filter((l) => outline.results.some((r) => r.label === l));
+			const passed = compiled.compiled === true && !final.problem && /^\\section\{/.test(final.tex) && labels.length > 0;
+			// Kept for a look when it fails: the section and the manuscript as assembled.
+			const kept = path.join(require('os').tmpdir(), 'td-draft-section-failed.tex');
+			if (!passed) {
+				fs3.writeFileSync(kept, `${final.tex}\n%%%%%%%% the assembled manuscript\n${compiled.assembled.text}`);
+			}
+			step(
+				'Draft the Paper: a section written, checked and compiled into the manuscript (local model)',
+				passed,
+				`${passed ? '' : `(saved in ${kept}) `}${((Date.now() - t5) / 1000).toFixed(0)} s; "${final.title}", ${final.tex.split('\n').length} lines; results stated: ${labels.join(', ') || 'none'}; ${compiled.compiled ? 'compiles' : `does not compile: ${compiled.report.slice(0, 200)}`}; checks: ${final.changes.join(' | ') || 'nothing to correct'}`,
+			);
 		}
 	} catch (error) {
 		step('the agent model loads', false, String(error.message || error));

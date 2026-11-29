@@ -66,7 +66,15 @@ Available now:
 
    Every paper on the list is a record a literature source returned, never one a model recalled. PaperOrchestra found papers through Gemini with Google Search and checked them with Semantic Scholar; TheoremDesk's sources do both here, so no Google or Semantic Scholar key is needed.
 
-Next phases: the sections one at a time into your manuscript as diffs you review, a review-and-revise loop that keeps a revision only if it scores better, and plots.
+4. **The sections** (**Write the Sections**; `sections.md`, `sections/`): the model writes one section at a time, which suits the local model better than PaperOrchestra's whole paper in one go. Each call gets the paper's title, summary and section list; the section's purpose, points and materials in full; every result with how it's supported; the papers it may cite with their abstracts (the introduction's papers for the introduction, related work's for related work, otherwise all); and the opening of each section already written. Results are stated in theorem, proposition, lemma or conjecture environments labelled as in the outline, worded to match their support: formally verified in Lean (naming the Lean result), computed, numerical, or conjectured, and conjectures never get a proof. TheoremDesk's checks then:
+   - remove citation keys that aren't on the reading list;
+   - mark numbers that match nothing in the materials (by value, within 5%) with `% TheoremDesk: check this number`;
+   - flag a proof of a conjectured result, and Lean wording when nothing is proven in Lean;
+   - ask for the section again, once, if its environments or braces don't balance.
+
+   Each section is saved in `.theoremdesk/draft/sections/`, so a stopped run resumes where it left off, and you can edit a section before assembling. Then a short abstract is written, and the sections go into the manuscript: the preamble, title and author block and bibliography (with the wizard's `\nocite` list) are kept, and `amsthm` and theorem definitions are added if the preamble lacks them. The result is compiled in a copy of the manuscript folder; an error is sent back to the section it's in, at most twice per section. Finally the new manuscript opens as a diff to apply, which Ctrl+Z undoes. `sections.md` lists everything the checks changed or flagged. With the local model this takes roughly 20 to 30 minutes on a laptop.
+
+Next phases: a review-and-revise loop that keeps a revision only if it scores better, and plots.
 
 **Models.** Drafting works with TheoremDesk Local (Qwen3.5-9B): the outline takes a few minutes on a laptop. But writing a paper takes hours on a laptop, and a small model's prose and arguments are noticeably weaker. So when the local model is selected, TheoremDesk strongly recommends connecting Claude or ChatGPT first (`theoremdesk.draft.model`):
 

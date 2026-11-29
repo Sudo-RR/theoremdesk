@@ -11,6 +11,7 @@ import * as path from 'path';
 import * as vscode from 'vscode';
 import { AGENT_SYSTEM, AgentEvent, AgentTool, ChatModel, repairConversation, runAgent } from './agent';
 import { createAgentTools, proposeChange } from './agentTools';
+import { applyEdit, proposalOpen, readText, reviewProposal } from './editReview';
 import { ChatMessage } from './llm';
 import { Library } from './library';
 import { LocalAiService } from './localAiService';
@@ -38,7 +39,6 @@ interface SavedChat {
 }
 
 const FILE_TOOLS = new Set(['write_file', 'edit_file']);
-const PROPOSED = 'theoremdesk-proposed';
 
 /** Keep a saved chat a sensible size: the last 200 messages, long results cut. */
 export function trimForSaving(chat: SavedChat): SavedChat {
@@ -61,8 +61,6 @@ export class AgentView implements vscode.WebviewViewProvider, vscode.Disposable 
 	private running: AbortController | undefined;
 	/** Tools the user allowed for the rest of this chat. */
 	private readonly alwaysAllow = new Set<string>();
-	/** Proposed file contents shown in diffs, by URI. */
-	private readonly proposed = new Map<string, string>();
 	private readonly disposables: vscode.Disposable[] = [];
 	/** Set only in extension tests (see extension.ts): answers approval questions. */
 	private testApprover: ((question: string, diffOpen: boolean) => string | undefined) | undefined;
@@ -78,9 +76,6 @@ export class AgentView implements vscode.WebviewViewProvider, vscode.Disposable 
 			this.messages = saved.messages;
 			this.display = saved.display;
 		}
-		this.disposables.push(
-			vscode.workspace.registerTextDocumentContentProvider(PROPOSED, { provideTextDocumentContent: (uri) => this.proposed.get(uri.toString()) ?? '' }),
-		);
 	}
 
 	/** What the chat holds, for the in-app test. */
@@ -95,7 +90,7 @@ export class AgentView implements vscode.WebviewViewProvider, vscode.Disposable 
 	/** Ask the user to approve an action (a modal dialog), or the test, in extension tests. */
 	private async confirm(kind: 'info' | 'warning', question: string, detail: string, ...choices: string[]): Promise<string | undefined> {
 		if (this.testApprover) {
-			const diffOpen = vscode.window.tabGroups.all.some((g) => g.tabs.some((t) => t.input instanceof vscode.TabInputTextDiff && t.input.modified.scheme === PROPOSED));
+			const diffOpen = proposalOpen();
 			return this.testApprover(question, diffOpen);
 		}
 		const show = kind === 'info' ? vscode.window.showInformationMessage : vscode.window.showWarningMessage;
@@ -186,32 +181,6 @@ export class AgentView implements vscode.WebviewViewProvider, vscode.Disposable 
 		return vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? path.join(dataDirectory(process.platform, process.env, os.homedir()), 'scratch');
 	}
 
-	/** A file as the user sees it: an open editor's text, unsaved changes included. */
-	private readText(file: string): string {
-		const open = vscode.workspace.textDocuments.find((d) => d.uri.scheme === 'file' && path.resolve(d.uri.fsPath) === path.resolve(file));
-		return open ? open.getText() : fs.readFileSync(file, 'utf8');
-	}
-
-	/** Apply a change through the editor, save it, and show the file, so Ctrl+Z undoes it. */
-	private async applyChange(file: string, text: string): Promise<void> {
-		const uri = vscode.Uri.file(file);
-		const edit = new vscode.WorkspaceEdit();
-		if (fs.existsSync(file)) {
-			const doc = await vscode.workspace.openTextDocument(uri);
-			edit.replace(uri, new vscode.Range(doc.positionAt(0), doc.positionAt(doc.getText().length)), text);
-		} else {
-			fs.mkdirSync(path.dirname(file), { recursive: true });
-			edit.createFile(uri, { ignoreIfExists: true });
-			edit.insert(uri, new vscode.Position(0, 0), text);
-		}
-		if (!(await vscode.workspace.applyEdit(edit))) {
-			throw new Error(`the editor refused the change to ${vscode.workspace.asRelativePath(uri)}`);
-		}
-		const doc = await vscode.workspace.openTextDocument(uri);
-		await doc.save();
-		await vscode.window.showTextDocument(doc, { preview: true, preserveFocus: true });
-	}
-
 	private tools(): AgentTool[] {
 		const root = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
 		const bundled = findBundledTools(vscode.env.appRoot, process.platform, nodeFs);
@@ -222,8 +191,8 @@ export class AgentView implements vscode.WebviewViewProvider, vscode.Disposable 
 			library: this.library(),
 			embedder: () => this.ai.client('embedding'),
 			sources: createSources(),
-			readText: (f) => this.readText(f),
-			applyChange: (f, t) => this.applyChange(f, t),
+			readText,
+			applyChange: applyEdit,
 		});
 		// Without a project folder there are no files to work on.
 		return root ? all : all.filter((t) => ['search_literature', 'search_library', 'run_python'].includes(t.name));
@@ -233,36 +202,16 @@ export class AgentView implements vscode.WebviewViewProvider, vscode.Disposable 
 	private async reviewChange(tool: AgentTool, args: Record<string, unknown>): Promise<boolean> {
 		let change;
 		try {
-			change = proposeChange({ root: this.root(), python: '', sources: [], readText: (f) => this.readText(f) }, tool.name, args);
+			change = proposeChange({ root: this.root(), python: '', sources: [], readText }, tool.name, args);
 		} catch {
 			return true; // the tool reports the problem itself when it runs
 		}
-		const rel = vscode.workspace.asRelativePath(change.file);
-		const right = vscode.Uri.from({ scheme: PROPOSED, path: `/${rel}`, query: String(Date.now()) });
-		this.proposed.set(right.toString(), change.after);
-		const left = change.before === undefined ? vscode.Uri.from({ scheme: PROPOSED, path: `/${rel}`, query: 'new' }) : vscode.Uri.file(change.file);
-		if (change.before === undefined) {
-			this.proposed.set(left.toString(), '');
-		}
-		await vscode.commands.executeCommand('vscode.diff', left, right, `${rel}: the agent's change${change.before === undefined ? ' (new file)' : ''}`, { preview: true });
 		const apply = 'Apply';
 		const all = 'Apply All in This Chat';
-		const choice = await this.confirm(
-			'info',
-			`Apply the agent's change to ${rel}?`,
-			'The change is open as a diff: the right side is what the file will be. You can undo it afterwards with Ctrl+Z in the file.',
-			apply,
-			all,
+		const rel = vscode.workspace.asRelativePath(change.file);
+		const choice = await reviewProposal(change.file, change.after, "the agent's change", () =>
+			this.confirm('info', `Apply the agent's change to ${rel}?`, 'The change is open as a diff: the right side is what the file will be. You can undo it afterwards with Ctrl+Z in the file.', apply, all),
 		);
-		for (const group of vscode.window.tabGroups.all) {
-			for (const tab of group.tabs) {
-				if (tab.input instanceof vscode.TabInputTextDiff && tab.input.modified.toString() === right.toString()) {
-					await vscode.window.tabGroups.close(tab);
-				}
-			}
-		}
-		this.proposed.delete(right.toString());
-		this.proposed.delete(left.toString());
 		if (choice === all) {
 			FILE_TOOLS.forEach((t) => this.alwaysAllow.add(t));
 		}

@@ -189,6 +189,20 @@ test('proposeChange shows what a file tool would do, without doing it', () => {
 	}
 });
 
+test('edit_file forgives indentation copied from read_file, when the match is unique', () => {
+	// What the local model sent in a live run: read_file's indentation on every line after the first.
+	const file = '# Pendulum notes\nThe pendulum period is T.\nFor small amplitudes T0.\n';
+	const old = '# Pendulum notes\n    The pendulum period is T.\n    For small amplitudes T0.';
+	const neu = '# Pendulum notes\n    The period of a pendulum is T.\n    For small amplitudes T0.';
+	assert.equal(T.looseReplace(file, old, neu), '# Pendulum notes\nThe period of a pendulum is T.\nFor small amplitudes T0.\n');
+	// The file's own indentation stays; Windows line endings stay.
+	assert.equal(T.looseReplace('a\r\n  x = 1\r\nb', 'x = 1', 'x = 2'), 'a\r\n  x = 2\r\nb');
+	// Ambiguous or absent: no change.
+	assert.equal(T.looseReplace('x\n x\n', 'x', 'y'), undefined);
+	assert.equal(T.looseReplace('abc', 'zzz', 'y'), undefined);
+	assert.equal(T.looseReplace('abc', '\n\n', 'y'), undefined);
+});
+
 test('file tools apply changes through the hook the app provides', async () => {
 	const root = fs.mkdtempSync(path.join(os.tmpdir(), 'td-apply-'));
 	try {
