@@ -50,7 +50,7 @@ const RULES = `Rules:
 5. Citations: cite only with \\cite{key}, using keys from the list of papers exactly as written. Use each paper's abstract to say accurately what it did. Never cite a paper that is not in the list; citing none is fine. \\cite is only for papers: refer to the paper's own results with \\ref{<label>}.
 6. Maths: notation consistent with the materials; displayed equations in equation or align environments; define each symbol where it first appears. Keep the maths accurate and grounded in the materials, never decorative.
 7. Tables only for values in the materials, in booktabs style (\\toprule, \\midrule, \\bottomrule). No figure environments and no \\includegraphics: TheoremDesk places the figures listed under Figures; refer to them with Figure~\\ref{<label>}.
-8. The LaTeX must compile: every \\begin{...} has its matching \\end{...}, braces balance, and %, &, # and _ in text are escaped. Refer to results with \\ref{<label>} only for labels in the results list.
+8. The LaTeX must compile: every \\begin{...} has its matching \\end{...}, braces balance, and %, &, # and _ in text are escaped. Use \\ref{<label>} only with the labels you are given: the results, the figures and the sections.
 9. Answer with the section only, in one \`\`\`latex code block, and nothing else.`;
 
 export const SECTION_SYSTEM: Record<DraftMode, string> = {
@@ -122,7 +122,9 @@ export function sectionMessages(ctx: SectionContext, index: number): ChatMessage
 	const section = outline.sections[index];
 	const parts: string[] = [];
 	parts.push(`# Paper: ${outline.title}`, '', outline.summary, '', '## All sections', '');
-	outline.sections.forEach((s, i) => parts.push(`${i + 1}. ${s.title}${i === index ? '   <- write this one' : ''}`));
+	const labels = sectionLabels(outline);
+	outline.sections.forEach((s, i) => parts.push(`${i + 1}. ${s.title} [${labels[i]}]${i === index ? '   <- write this one' : ''}`));
+	parts.push('', 'TheoremDesk labels the sections as shown in brackets; refer to another section only with Section~\\ref{<its label>}.');
 	parts.push('', `## The section to write: ${index + 1}. ${section.title}`, '', `Purpose: ${section.purpose}`, '', 'Points, in order:', ...section.points.map((p) => `- ${p}`));
 	if (section.subsections.length) {
 		parts.push('', `Subsections: ${section.subsections.join('; ')}`);
@@ -551,10 +553,81 @@ export function checkSection(tex: string, ctx: SectionContext, index: number): S
 	const a = checkCitations(tidyLatex(tex), keys, new Map([...ctx.outline.results.map((r) => [r.label, resultName(r.kind)] as [string, string]), ...(ctx.figures ?? []).map((f) => [f.label, 'Figure'] as [string, string])]));
 	const b = checkNumbers(a.tex, knownNumbers(ctx, index));
 	const c = checkProofs(b.tex, ctx.outline.results);
-	const d = restatedResults(c.tex, ctx, index);
+	const r = restatedResults(c.tex, ctx, index);
+	const d = sectionRefs(r.tex, ctx, index);
 	// Last, so that the figures (the author's environments, verbatim) go through none of the checks above.
 	const e = placeFigures(d.tex, ctx.figures ?? [], index);
-	return { tex: e.tex, changes: [...a.changes, ...b.changes, ...c.changes, ...d.changes, ...e.changes, ...missingResults(e.tex, ctx, index)], problem: latexProblem(e.tex) };
+	return { tex: e.tex, changes: [...a.changes, ...b.changes, ...c.changes, ...r.changes, ...d.changes, ...e.changes, ...missingResults(e.tex, ctx, index)], problem: latexProblem(e.tex) };
+}
+
+/** Each section's label, sec:<slug>, unique in the paper. */
+export function sectionLabels(outline: Outline): string[] {
+	const seen = new Set<string>();
+	return outline.sections.map((s, i) => {
+		let label = `sec:${sectionSlug(s.title) || i + 1}`;
+		if (seen.has(label)) {
+			label = `${label}-${i + 1}`;
+		}
+		seen.add(label);
+		return label;
+	});
+}
+
+const TITLE_STOP = new Set(['the', 'and', 'for', 'with', 'from', 'section', 'sec']);
+const titleWords = (s: string) => new Set(s.toLowerCase().replace(/^sec:/, '').split(/[^a-z0-9]+/).filter((w) => w.length > 2 && !TITLE_STOP.has(w)));
+
+/**
+ * The section's heading gets its label, and a reference to a section label
+ * that doesn't exist (the model guesses them) goes to the section whose
+ * title it names, or is flagged.
+ */
+export function sectionRefs(tex: string, ctx: SectionContext, index: number): SectionCheck {
+	const labels = sectionLabels(ctx.outline);
+	const changes: string[] = [];
+	let renamed: string | undefined;
+	let out = tex.replace(/(\\section\*?\{(?:[^{}]|\{[^{}]*\})*\})(?:[ \t]*\n?[ \t]*\\label\{([^}]*)\})?/, (_m, head: string, given?: string) => {
+		if (given && given !== labels[index] && !given.startsWith('sec:')) {
+			return `${head}\\label{${labels[index]}}\\label{${given}}`;
+		}
+		renamed = given && given !== labels[index] ? given : undefined;
+		return `${head}\\label{${labels[index]}}`;
+	});
+	if (renamed) {
+		out = out.split(`{${renamed}}`).join(`{${labels[index]}}`);
+	}
+	const defined = new Set([...labels, ...[...`${out}\n${[...ctx.written.values()].join('\n')}`.matchAll(/\\label\{([^}]+)\}/g)].map((m) => m[1])]);
+	const titles = ctx.outline.sections.map((s) => titleWords(s.title));
+	const mapped: string[] = [];
+	const unknown = new Set<string>();
+	out = out.replace(/\\(ref|cref|Cref|autoref|nameref)\{(sec:[^}]+)\}/g, (m, cmd: string, label: string) => {
+		if (defined.has(label)) {
+			return m;
+		}
+		const words = titleWords(label);
+		const scores = titles.map((t) => [...words].filter((w) => t.has(w)).length);
+		const best = Math.max(0, ...scores);
+		const at = scores.indexOf(best);
+		if (best > 0 && scores.lastIndexOf(best) === at && at !== index) {
+			mapped.push(`${label} → ${labels[at]}`);
+			return `\\${cmd}{${labels[at]}}`;
+		}
+		unknown.add(label);
+		return m;
+	});
+	if (mapped.length) {
+		changes.push(`Pointed section references at the sections' labels: ${mapped.join(', ')}.`);
+	}
+	if (unknown.size) {
+		out = out
+			.split('\n')
+			.map((line) => {
+				const here = [...unknown].filter((l) => line.includes(`{${l}}`));
+				return here.length && !line.trimStart().startsWith('%') ? `${line} % TheoremDesk: no section is labelled ${here.join(', ')}` : line;
+			})
+			.join('\n');
+		changes.push(`Refers to ${unknown.size === 1 ? 'a section label' : 'section labels'} that no section has: ${[...unknown].join(', ')}. Point ${unknown.size === 1 ? 'it' : 'them'} at the right section.`);
+	}
+	return { tex: out, changes };
 }
 
 /** A result an earlier section already labelled keeps that label; the restatement here gets a different one. */

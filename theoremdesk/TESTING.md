@@ -8,13 +8,13 @@ Last updated: 1 December 2026.
 
 | Suite | Last result | Code it ran on | Notes |
 |---|---|---|---|
-| Unit tests | **168 / 168 pass** | `2fdec06` | `node --test test/*.test.js` in the extension |
-| Offline test, Windows | **54 / 54 pass** | phase 5 before the last fixes (§3, run W5) | Includes the new figure check |
+| Unit tests | **169 / 169 pass** | the B8 fix | `node --test test/*.test.js` in the extension |
+| Offline test, Windows | **54 / 54 pass** | the B8 fix (run W6) | Found B9 (a result stated twice in one section) |
 | Offline test, Linux (WSL) | **54 / 54 pass** | `2fdec06` (run L5) | The figure check now passes on Linux |
 | In-app test | **10 / 10 pass** | before phase 3's last changes | Only checks that the draft commands are registered; **not run since** |
-| Live full draft (local model) | Run 7 compiled first time, with both manuscript figures in their own sections | `2fdec06` | One undefined section reference (B8) |
+| Live full draft (local model) | Run 7 compiled first time, with both manuscript figures in their own sections | `2fdec06` | One undefined section reference (B8, fixed since; not yet confirmed live) |
 
-**Committed:** everything up to `2fdec06` (Draft the Paper phases 1–3 and 5, with their fixes, including B2).
+**Committed:** everything, including phase 5 (`2fdec06`), the B2 fix and the B8 fix.
 
 ## 2. The test suites
 
@@ -28,7 +28,7 @@ They run in seconds, with no model and no network: `npm test`, or `node --test t
 | `checks.test.js` | 14 | Lean checks |
 | `draft.test.js` | 7 | materials and outline (Draft the Paper, phase 1) |
 | `draftLiterature.test.js` | 7 | the literature review (phase 2) |
-| `draftSections.test.js` | 17 | the section prompt, extraction, the citation, number, proof, Lean, LaTeX and missing/restated-result checks; the rewrites; the abstract; assembly; compile-and-fix (phase 3) |
+| `draftSections.test.js` | 18 | the section prompt, extraction, the citation, number, proof, Lean, LaTeX, section-label and missing/restated-result checks; the rewrites; the abstract; assembly; compile-and-fix (phase 3) |
 | `draftFigures.test.js` | 6 | the manuscript's figures and their notebooks, matching and placement, the script prompt, its checks, save redirection, captions (phase 5) |
 | `generator.test.js` | 5 | project templates |
 | `kernels.test.js` | 6 | Lean kernel checks |
@@ -76,6 +76,7 @@ Newest first. "Found" is what the run turned up; "Fixed" says where the fix went
 
 | Run | Date | On | Result | Found | Fixed |
 |---|---|---|---|---|---|
+| Offline W6 (Windows) | 1 Dec | the B8 fix | **54 / 54** | Outline 327 s, 6 sections. The figure script ran (148 s); its numbers 1.5 and 0.0001 were flagged as not in the materials. The section first referred to neither figure; the one rewrite referred to both and was kept. The conjectured `thm:energy_conserved` was stated as a theorem and converted to a conjecture. **New bug B9:** `thm:pendulum_eom` and `thm:energy_conserved` were each stated twice in the section with the same label; noted, compiled. | Recorded only, not fixed. |
 | Live 7 | 1 Dec | `2fdec06` | Compiled first time, **49.1 min** (slow because the Linux test ran at the same time: the outline alone took 944 s against 314 s in live 6) | (1) Both manuscript figures were linked to their materials and placed in their own sections, and the outline's planned figure was matched to the manuscript's `fig:pendulum`, so none was made. (2) Section 3 didn't refer to `fig:pendulum`; the B2 rewrite added the reference and was kept. (3) No stray files. (4) **New bug B8:** section 3 referred to `Section~\ref{sec:period_verification}`, a label no section has, so the PDF shows "??". (5) The conclusion was 5 lines (B7). | (1)–(3) confirm the `2fdec06` fixes. B8 is open. |
 | Offline L5 (Linux) | 1 Dec | `2fdec06` | **54 / 54** | The figure script finished in time (403 s for the step, mostly the model). The section first referred to neither of its figures; the one rewrite referred to both and was kept. The rewrite still claimed a Lean proof, which stays flagged. | — |
 | Live 6 | 29 Nov | phase 5, first version | Compiled first time, **24.7 min**; see below | (1) The manuscript's own figures were linked to no materials, because a notebook's results come in as the files it generates, not as the notebook. (2) The figure script saved to its own file name: TheoremDesk's fallback saved the figure correctly, but a stray `fig_drift_comparison.png` was left in the project folder. (3) The figure it made plotted just two numbers. (4) The number check flagged text positions and axis limits. | (1) Linked through `\generated{file}{notebook}` and the file names a notebook writes. (2) Every `savefig` now goes to `OUT`, whatever name the script gives, tested with the real bundled Python. (3) The outline's figure rule now asks for a curve or data series, never a few numbers. (4) Layout numbers are ignored. All uncommitted. |
@@ -117,9 +118,11 @@ Newest first. "Found" is what the run turned up; "Fixed" says where the fix went
 | B5 | Rewrites add about 2 minutes per section with the local model. | Drafts take 17–25 min | Fine; faster with Claude or ChatGPT |
 | B7 | The conclusion can come out very short (3 lines in live 6, 5 in live 7). | A thin ending | Look at the conclusion's prompt and token cap |
 | B6 | The figure-script number check is heuristic. | Some false flags, and some invented constants can slip through | Keep the approval step; the author reads the script |
-| B8 | Sections have no `\label`, so a section that refers to another with `\ref{sec:...}` guesses a label that doesn't exist. pdflatex warns but compiles. | "??" in the PDF | Give each section a `sec:<slug>` label, list them in the prompt, and map or drop unknown `sec:` references in the section check |
+| B9 | A section can state the same result twice with the same label (offline W6: `thm:pendulum_eom` and `thm:energy_conserved` each twice in one section, after the figure rewrite). It's noted ("Labelled more than once"), and it compiles, but LaTeX warns of multiply defined labels and references may point at the wrong one. | Repetition, and ambiguous references | Not fixed yet. Possibly relabel or drop the second statement within a section, as `restatedResults` does across sections; or send it back in the one rewrite |
 
 B2 (figures not referred to in the text) was fixed in `2fdec06`: a section that never refers to its own figure is sent back once. Live 7 and offline L5 confirmed it.
+
+B8 (guessed section labels) was fixed after `5f9bb6b`: every section heading gets a `sec:<slug>` label, the prompt lists the labels, and a reference to a section label that doesn't exist is pointed at the section whose title it names, or flagged. Run on live 7's sections, it changed `sec:period_verification` to `sec:period-verification`. Not yet confirmed in a live run's PDF.
 
 ## 5. Not tested yet: what proper coverage still needs
 

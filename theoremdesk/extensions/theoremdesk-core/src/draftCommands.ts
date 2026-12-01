@@ -18,7 +18,7 @@ import { createAgentTools } from './agentTools';
 import { CliAgent, CliJsonModel, findCli } from './cliModels';
 import { gatherMaterials, Materials, materialsMarkdown } from './draft/materials';
 import { applyLiterature, CitationEntry, findLiterature, LiteraturePaper, LiteratureResult, literatureMarkdown } from './draft/literature';
-import { CompileResult, compileAndFix, savedSection, SectionCheck, SectionContext, sectionFileName, sectionHeader, sectionsMarkdown, WrittenSection, writeAbstract, writeSection } from './draft/sections';
+import { CompileResult, compileAndFix, savedSection, SectionCheck, SectionContext, sectionFileName, sectionHeader, sectionRefs, sectionsMarkdown, WrittenSection, writeAbstract, writeSection } from './draft/sections';
 import { checkCaption, DraftFigure, FigureScript, figureNumbers, figuresMarkdown, generatedFigure, manuscriptFigures, placeFigures, planFigures, projectNotebooks, runnableScript, writeFigureScript } from './draft/figures';
 import { applyEdit, readText, reviewProposal } from './editReview';
 import { findBundledTools } from './tools';
@@ -619,7 +619,7 @@ export class DraftCommands {
 					for (const [i, s] of outline.sections.entries()) {
 						const old = rewrite ? undefined : saved[i];
 						if (old !== undefined) {
-							written.push({ index: i, title: s.title, tex: placeFigures(old, figures, i).tex, changes: checks[files[i]] ?? [] });
+							written.push({ index: i, title: s.title, tex: placeFigures(sectionRefs(old, ctx, i).tex, figures, i).tex, changes: checks[files[i]] ?? [] });
 						} else {
 							progress.report({ message: `section ${i + 1} of ${outline.sections.length}: ${s.title}${this.isLocal(model) ? ' (a few minutes each with the local model)' : ''}` });
 							const w = await writeSection(model, ctx, i, abort.signal);

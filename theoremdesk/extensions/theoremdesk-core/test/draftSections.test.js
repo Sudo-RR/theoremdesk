@@ -333,8 +333,26 @@ test('writing a section: a false Lean claim is sent back once', async () => {
 	const w = await S.writeSection(model, ctx(), 0);
 	assert.equal(model.calls.length, 2);
 	assert.match(model.calls[1].at(-1).content, /no result of this paper is proven in Lean/);
-	assert.equal(w.tex.trim(), '\\section{Introduction}\nWe compute the period.');
+	assert.equal(w.tex.trim(), '\\section{Introduction}\\label{sec:introduction}\nWe compute the period.');
 	assert.match(w.changes[0], /Rewritten once: it claimed a Lean proof/);
+});
+
+test('section labels: each heading labelled, guessed section references pointed at the right one or flagged', () => {
+	const labels = S.sectionLabels(outline);
+	assert.equal(new Set(labels).size, outline.sections.length);
+	assert.ok(labels.every((l) => /^sec:[a-z0-9-]+$/.test(l)));
+	// The prompt lists them.
+	assert.ok(S.sectionMessages(ctx(), 2).at(-1).content.includes(`[${labels[3]}]`));
+	const exact = outline.sections[2].title;
+	const guessed = `sec:${exact.toLowerCase().split(/\W+/).filter((w) => w.length > 2).slice(-1)[0]}`;
+	const r = S.sectionRefs(`\\section{${exact}}\\label{sec:mine}\nAs in Section~\\ref{sec:mine} and Section~\\ref{${guessed}}.\nSee Section~\\ref{sec:zzz_nowhere}.\nAnd Section~\\ref{${labels[0]}}.`, ctx(), 0);
+	assert.ok(r.tex.startsWith(`\\section{${exact}}\\label{${labels[0]}}\n`));
+	assert.match(r.tex, new RegExp(`Section~\\\\ref\\{${labels[0]}\\} and Section~\\\\ref\\{${labels[2]}\\}`));
+	assert.match(r.tex, /sec:zzz_nowhere\}\. % TheoremDesk: no section is labelled sec:zzz_nowhere/);
+	assert.ok(r.changes.some((c) => /no section has: sec:zzz_nowhere/.test(c)));
+	assert.ok(r.changes.some((c) => c.includes(`${guessed} → ${labels[2]}`)));
+	// A written section gets its label through the checks.
+	assert.match(S.checkSection('\\section{Introduction}\nHi.', ctx(), 0).tex, new RegExp(`^\\\\section\\{Introduction\\}\\\\label\\{${labels[0]}\\}`));
 });
 
 test('writing a section: a figure its text never refers to is sent back once', async () => {
