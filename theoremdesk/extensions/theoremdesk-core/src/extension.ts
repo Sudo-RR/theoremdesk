@@ -150,6 +150,7 @@ export function activate(context: vscode.ExtensionContext): { testing: object } 
 		vscode.commands.registerCommand('theoremdesk.draft.start', () => draft.start()),
 		vscode.commands.registerCommand('theoremdesk.draft.outline', () => draft.outline()),
 		vscode.commands.registerCommand('theoremdesk.draft.literature', () => draft.literature()),
+		vscode.commands.registerCommand('theoremdesk.draft.figures', () => draft.figures()),
 		vscode.commands.registerCommand('theoremdesk.draft.sections', () => draft.sections()),
 	);
 	// A project the wizard just created: show it, fill the library, offer the agent's first task.

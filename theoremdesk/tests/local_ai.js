@@ -202,17 +202,64 @@ async function main() {
 				`${((Date.now() - t4) / 1000).toFixed(0)} s; ${outline.sections.length} sections (${outline.sections.map((s) => s.title).join(' | ')}); ${outline.results.length} results (${outline.results.map((r) => `${r.label}: ${r.evidence}`).join(', ')}); numbers stated ${stated.length}, not in the materials ${unknown.length ? unknown.join(', ') : 'none'}; ${corrections.length} corrections`,
 			);
 
+			// The figures: the manuscript's kept, and one the outline asks for
+			// made by a script the model writes, run with TheoremDesk's Python as
+			// Make the Figures runs it (fixed once if it fails).
+			const FG = require(path.join(out, 'draft', 'figures.js'));
+			const { createAgentTools } = require(path.join(out, 'agentTools.js'));
+			const fsF = require('fs');
+			const manuscriptFile = path.join(project, materials.manuscript.file);
+			// As the command does: the project's notebooks, and the files each one names.
+			const { projectNotebooks } = FG;
+			const notebooks = projectNotebooks(project);
+			const notebookTexts = new Map(notebooks.map((s) => [s, fsF.readFileSync(path.join(project, s), 'utf8')]));
+			const mentions = (s, file) => notebookTexts.get(s)?.includes(path.basename(file)) ?? false;
+			const existing = FG.manuscriptFigures(fsF.readFileSync(manuscriptFile, 'utf8'), materials, (file) => notebooks.find((s) => mentions(s, file)), mentions);
+			const plan = FG.planFigures(outline, existing);
+			// Always make one, to test it: what the outline still needs, else its first figure, else a plot of the pendulum's period.
+			const pendulum = materials.items.find((i) => /pendulum/i.test(i.source) && i.kind === 'result');
+			const wanted = plan.toMake[0] ?? (outline.figures[0] && { ...outline.figures[0], figure_id: `${outline.figures[0].figure_id}_check` }) ?? { figure_id: 'fig_period_check', objective: 'The pendulum period against amplitude, relative to the small-angle period.', materials: pendulum ? [pendulum.id] : [] };
+			const t6 = Date.now();
+			const runPython = createAgentTools({ root: project, python, sources: [] }).find((t) => t.name === 'run_python');
+			const figFile = `figures/${wanted.figure_id}.pdf`;
+			const figOut = path.join(path.dirname(manuscriptFile), figFile);
+			const runScript = async (s) => {
+				fsF.rmSync(figOut, { force: true });
+				const output = await runPython.run({ code: FG.runnableScript(s.code, figOut) }, new AbortController().signal);
+				return { ok: /^Exit 0/.test(output) && fsF.existsSync(figOut) && fsF.statSync(figOut).size > 0, output };
+			};
+			let script = await FG.writeFigureScript(client, outline, materials, wanted);
+			let ran = await runScript(script);
+			let fixed = false;
+			if (!ran.ok) {
+				script = await FG.writeFigureScript(client, outline, materials, wanted, { code: script.code, error: ran.output });
+				ran = await runScript(script);
+				fixed = true;
+			}
+			const caption = FG.checkCaption(script.caption, FG.figureNumbers(outline, materials, wanted), outline.results.some((x) => x.evidence === 'proven_in_lean'));
+			const made = ran.ok ? FG.generatedFigure(outline, script, figFile, `.theoremdesk/draft/figures/${wanted.figure_id}.py`, caption.caption) : undefined;
+			step(
+				'Draft the Paper: a figure made by a script the model writes, run with the bundled Python (local model)',
+				ran.ok && script.warnings.length === 0 && plan.figures.every((f) => f.materials.length > 0),
+				`${((Date.now() - t6) / 1000).toFixed(0)} s; ${wanted.figure_id}${fixed ? ' (fixed once)' : ''}; ${ran.ok ? `${fsF.statSync(figOut).size} bytes` : `failed: ${ran.output.slice(-300)}`}; kept from the manuscript: ${plan.figures.map((f) => `${f.label} (${f.materials.join(', ') || 'no materials'}; section ${f.section + 1})`).join(', ') || 'none'}; warnings: ${script.warnings.join(' | ') || 'none'}; notes: ${[...script.notes, ...caption.notes].join(' | ') || 'none'}; caption: "${caption.caption.slice(0, 120)}"`,
+			);
+			const figures = [...plan.figures, ...(made ? [made] : [])];
+
 			// Phase 3: write the section that presents the most results, check
 			// it, and compile the manuscript with it, fixing errors as the
 			// command does (in a copy of the manuscript folder).
 			const SE = require(path.join(out, 'draft', 'sections.js'));
-			const { createAgentTools } = require(path.join(out, 'agentTools.js'));
 			const citations = materials.items.filter((i) => i.kind === 'paper' && i.key).map((i) => ({ key: i.key, title: i.title, authors: [], year: 0, venue: '', use: 'Background', section: 'introduction', abstract: '' }));
-			const ctx = { outline, materials, citations, written: new Map() };
+			const ctx = { outline, materials, citations, written: new Map(), figures };
 			const presents = (s) => outline.results.filter((r) => r.materials.some((m) => s.uses.includes(m))).length;
 			// A body section (not the introduction or conclusion, which draw on everything).
 			const body = outline.sections.map((s, i) => i).filter((i) => i > 0 && i < outline.sections.length - 1 && !/conclu|discuss|summary|outlook/i.test(outline.sections[i].title));
 			const index = (body.length ? body : [0]).reduce((best, i) => (presents(outline.sections[i]) > presents(outline.sections[best]) ? i : best), (body.length ? body : [0])[0]);
+			// The made figure goes in this section, to test placing it and compiling with it.
+			if (made) {
+				made.section = index;
+			}
+			const placedHere = figures.filter((f) => f.section === index).map((f) => f.label);
 			const t5 = Date.now();
 			const section = await SE.writeSection(client, ctx, index);
 			const manuscript = path.join(project, materials.manuscript.file);
@@ -233,7 +280,7 @@ async function main() {
 			const compiled = await SE.compileAndFix(client, ctx, fs3.readFileSync(manuscript, 'utf8'), [section], undefined, compile, { fileName: path.basename(manuscript) });
 			const final = compiled.written[0];
 			const labels = [...final.tex.matchAll(/\\label\{([^}]+)\}/g)].map((m) => m[1]).filter((l) => outline.results.some((r) => r.label === l));
-			const passed = compiled.compiled === true && !final.problem && /^\\section\{/.test(final.tex) && labels.length > 0;
+			const passed = compiled.compiled === true && !final.problem && /^\\section\{/.test(final.tex) && labels.length > 0 && placedHere.every((l) => final.tex.includes(`\\label{${l}}`));
 			// Kept for a look when it fails: the section and the manuscript as assembled.
 			const kept = path.join(require('os').tmpdir(), 'td-draft-section-failed.tex');
 			if (!passed) {
@@ -242,7 +289,7 @@ async function main() {
 			step(
 				'Draft the Paper: a section written, checked and compiled into the manuscript (local model)',
 				passed,
-				`${passed ? '' : `(saved in ${kept}) `}${((Date.now() - t5) / 1000).toFixed(0)} s; "${final.title}", ${final.tex.split('\n').length} lines; results stated: ${labels.join(', ') || 'none'}; ${compiled.compiled ? 'compiles' : `does not compile: ${compiled.report.slice(0, 200)}`}; checks: ${final.changes.join(' | ') || 'nothing to correct'}`,
+				`${passed ? '' : `(saved in ${kept}) `}${((Date.now() - t5) / 1000).toFixed(0)} s; "${final.title}", ${final.tex.split('\n').length} lines; results stated: ${labels.join(', ') || 'none'}; figures placed: ${placedHere.filter((l) => final.tex.includes(`\\label{${l}}`)).join(', ') || 'none'} of ${placedHere.join(', ') || 'none'}; ${compiled.compiled ? 'compiles' : `does not compile: ${compiled.report.slice(0, 200)}`}; checks: ${final.changes.join(' | ') || 'nothing to correct'}`,
 			);
 		}
 	} catch (error) {

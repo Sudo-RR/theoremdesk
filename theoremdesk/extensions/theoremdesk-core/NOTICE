@@ -23,7 +23,16 @@ environments), read at commit d9bae99 (15 Nov 2026). The sections are
 written one at a time instead of the whole paper in one call, with
 theorem environments labelled from the outline, wording that matches how
 each result is supported, no proofs of conjectures, and checks on
-citations, numbers, proofs and LaTeX balance.
+citations, numbers, proofs and LaTeX balance. From the plotting agent
+and the section-writing agent's figure rules: figures made before the
+sections from the materials each figure's plan names, with captions, and
+every figure used and referred to in the text before the conclusion.
+PaperOrchestra draws figures with an image model refined by a vision
+critic; TheoremDesk instead keeps the manuscript's own figures and plots
+the others with Matplotlib scripts the model writes from the materials,
+run with TheoremDesk's Python after the author approves them, with the
+script checked instead of the image, and places each figure in its section
+itself.
 
 Changes from the original: rewritten in TypeScript inside TheoremDesk; the
 inputs (idea.md, experimental_log.md) replaced by materials gathered from

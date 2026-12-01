@@ -20,6 +20,7 @@ import { ChatMessage } from '../llm';
 import { JsonModel } from '../wizard';
 import { CitationEntry } from './literature';
 import { Material, Materials } from './materials';
+import { DraftFigure, figuresPrompt, placeFigures, unreferencedFigures } from './figures';
 import { DraftMode, Evidence, Outline, OutlineResult, OutlineSection } from './outline';
 
 // ---------------------------------------------------------------------------
@@ -48,7 +49,7 @@ const RULES = `Rules:
    Never say that anything is proven, verified or formalised in Lean unless its support is "proven in Lean".
 5. Citations: cite only with \\cite{key}, using keys from the list of papers exactly as written. Use each paper's abstract to say accurately what it did. Never cite a paper that is not in the list; citing none is fine. \\cite is only for papers: refer to the paper's own results with \\ref{<label>}.
 6. Maths: notation consistent with the materials; displayed equations in equation or align environments; define each symbol where it first appears. Keep the maths accurate and grounded in the materials, never decorative.
-7. Tables only for values in the materials, in booktabs style (\\toprule, \\midrule, \\bottomrule). No figures: they are added later.
+7. Tables only for values in the materials, in booktabs style (\\toprule, \\midrule, \\bottomrule). No figure environments and no \\includegraphics: TheoremDesk places the figures listed under Figures; refer to them with Figure~\\ref{<label>}.
 8. The LaTeX must compile: every \\begin{...} has its matching \\end{...}, braces balance, and %, &, # and _ in text are escaped. Refer to results with \\ref{<label>} only for labels in the results list.
 9. Answer with the section only, in one \`\`\`latex code block, and nothing else.`;
 
@@ -100,7 +101,7 @@ function resultLine(r: OutlineResult): string {
 	return `- ${r.label} (${r.kind}; ${SUPPORT_WORDS[r.evidence]}${r.lean_name ? `; Lean: ${r.lean_name}` : ''}; from ${r.materials.join(', ') || 'no material'}): ${r.statement}`;
 }
 
-function materialBlock(m: Material, max: number): string {
+export function materialBlock(m: Material, max: number): string {
 	return `### ${m.id}: ${m.title}\n*${m.source}*${m.kind === 'theorem' ? ` · ${m.proven ? 'proven' : 'not yet proven (sorry)'}` : ''}\n\n${cut(m.text, max)}`;
 }
 
@@ -110,6 +111,8 @@ export interface SectionContext {
 	citations: CitationEntry[];
 	/** Sections already written, by index. */
 	written: Map<number, string>;
+	/** The figures, each placed in its section by TheoremDesk. */
+	figures?: DraftFigure[];
 	mode?: DraftMode;
 }
 
@@ -157,6 +160,8 @@ export function sectionMessages(ctx: SectionContext, index: number): ChatMessage
 			}
 		}
 	}
+
+	parts.push(...figuresPrompt(ctx.figures ?? [], index));
 
 	const papers = citationsFor(section, index, ctx.citations);
 	parts.push('', '## Papers you may cite (key: authors, year, title; what to cite it for; abstract)', '');
@@ -417,7 +422,7 @@ export function latexProblem(tex: string): string | undefined {
 
 const MATH_ENVS = /^(equation|align|gather|multline|alignat|eqnarray|math|displaymath|flalign)\*?$/;
 /** Commands whose braced argument is a name, not text: underscores there are fine. */
-const NAME_ARGS = /^(label|ref|eqref|cref|Cref|autoref|pageref|cite[pt]?|citealp|citeauthor|citeyear|nocite|url|href|includegraphics|input|include|detokenize|leanref|begin|end|bibliography|bibliographystyle|newcommand|renewcommand|providecommand|texttt|verb)$/;
+const NAME_ARGS = /^(label|ref|eqref|cref|Cref|autoref|pageref|cite[pt]?|citealp|citeauthor|citeyear|nocite|url|href|includegraphics|input|include|detokenize|leanref|generated|generatedfigure|begin|end|bibliography|bibliographystyle|newcommand|renewcommand|providecommand|texttt|verb)$/;
 
 /**
  * Escape underscores in text (outside maths and outside name arguments
@@ -455,9 +460,10 @@ export function escapeTextUnderscores(tex: string): string {
 			out += `\\${name}`;
 			i += name.length;
 			// A name argument is copied as it is.
-			if (NAME_ARGS.test(name.replace(/\*$/, ''))) {
+			// (\generated and \generatedfigure take two: a file and a notebook.)
+			for (let group = 0, groups = /^generated(figure)?$/.test(name) ? 2 : 1; group < groups && NAME_ARGS.test(name.replace(/\*$/, '')); group++) {
 				let j = i + 1;
-				while (tex[j] === '[') {
+				while (group === 0 && tex[j] === '[') {
 					const close = tex.indexOf(']', j);
 					if (close < 0) {
 						break;
@@ -542,11 +548,13 @@ export const resultName = (kind: string) => THEOREM_NAMES[kind] ?? 'Result';
 /** All the checks on a section, in order. */
 export function checkSection(tex: string, ctx: SectionContext, index: number): SectionCheck & { problem?: string } {
 	const keys = new Set(ctx.citations.map((c) => c.key));
-	const a = checkCitations(tidyLatex(tex), keys, new Map(ctx.outline.results.map((r) => [r.label, resultName(r.kind)])));
+	const a = checkCitations(tidyLatex(tex), keys, new Map([...ctx.outline.results.map((r) => [r.label, resultName(r.kind)] as [string, string]), ...(ctx.figures ?? []).map((f) => [f.label, 'Figure'] as [string, string])]));
 	const b = checkNumbers(a.tex, knownNumbers(ctx, index));
 	const c = checkProofs(b.tex, ctx.outline.results);
 	const d = restatedResults(c.tex, ctx, index);
-	return { tex: d.tex, changes: [...a.changes, ...b.changes, ...c.changes, ...d.changes, ...missingResults(d.tex, ctx, index)], problem: latexProblem(d.tex) };
+	// Last, so that the figures (the author's environments, verbatim) go through none of the checks above.
+	const e = placeFigures(d.tex, ctx.figures ?? [], index);
+	return { tex: e.tex, changes: [...a.changes, ...b.changes, ...c.changes, ...d.changes, ...e.changes, ...missingResults(e.tex, ctx, index)], problem: latexProblem(e.tex) };
 }
 
 /** A result an earlier section already labelled keeps that label; the restatement here gets a different one. */
@@ -628,10 +636,12 @@ export async function writeSection(model: JsonModel, ctx: SectionContext, index:
 	} else {
 		// The local model sometimes describes its results in prose without
 		// their environments and labels, or says something is proven in Lean
-		// when nothing is; ask once to put that right.
+		// when nothing is, or never refers to its figures; ask once to put that right.
+		const figs = ctx.figures ?? [];
 		const missing = missingLabels(check.tex, ctx, index);
 		const lean = leanFlags(check.tex);
-		if (missing.length || lean) {
+		const unref = unreferencedFigures(check.tex, figs, index);
+		if (missing.length || lean || unref.length) {
 			const asks: string[] = [];
 			if (missing.length) {
 				const list = missing.map((r) => `- ${r.label} (${r.kind}; ${SUPPORT_WORDS[r.evidence]}): ${r.statement}`).join('\n');
@@ -640,6 +650,10 @@ export async function writeSection(model: JsonModel, ctx: SectionContext, index:
 			if (lean) {
 				asks.push('It says something is formalised, verified or proven in Lean, but no result of this paper is proven in Lean. Say nothing of the kind; describe each result as it is supported.');
 			}
+			if (unref.length) {
+				const list = unref.map((f) => `- ${f.label}: ${f.caption || f.objective || ''}`).join('\n');
+				asks.push(`It never refers to ${unref.length === 1 ? 'this figure, which goes in this section' : 'these figures, which go in this section'}:\n${list}\nRefer to ${unref.length === 1 ? 'it' : 'each'} in the paragraph it supports with Figure~\\ref{<label>}, saying only what its caption says it shows. Still write no figure environment.`);
+			}
 			const retry = await model.chat(
 				[...messages, { role: 'assistant', content: first.content }, { role: 'user', content: `That section has ${asks.length === 1 ? 'a problem' : 'problems'}:\n\n${asks.join('\n\n')}\n\nWrite the whole section again, in one \`\`\`latex code block.` }],
 				chatOptions(signal, max),
@@ -647,8 +661,10 @@ export async function writeSection(model: JsonModel, ctx: SectionContext, index:
 			const again = checkSection(extractSection(retry.content, title), ctx, index);
 			const missingAgain = missingLabels(again.tex, ctx, index).length;
 			const leanAgain = leanFlags(again.tex);
-			if (!again.problem && missingAgain <= missing.length && leanAgain <= lean && (missingAgain < missing.length || leanAgain < lean)) {
-				const why = [missing.length ? `it left out ${missing.map((r) => r.label).join(', ')}` : '', lean ? 'it claimed a Lean proof' : ''].filter(Boolean).join(', and ');
+			const unrefAgain = unreferencedFigures(again.tex, figs, index).length;
+			if (!again.problem && missingAgain <= missing.length && leanAgain <= lean && unrefAgain <= unref.length
+				&& (missingAgain < missing.length || leanAgain < lean || unrefAgain < unref.length)) {
+				const why = [missing.length ? `it left out ${missing.map((r) => r.label).join(', ')}` : '', lean ? 'it claimed a Lean proof' : '', unref.length ? `it didn't refer to ${unref.map((f) => f.label).join(', ')}` : ''].filter(Boolean).join(', and ');
 				changes.length = 0;
 				changes.push(`Rewritten once: ${why}.`, ...again.changes);
 				check = again;
@@ -834,8 +850,12 @@ export function assembleManuscript(main: string, sections: { index: number; tex:
 		preamble = `${preamble.replace(/\s*$/, '\n')}${extra}\n`;
 		notes.push('Added amsthm and theorem definitions to the preamble for the drafted results.');
 	}
+	if (/\\includegraphics\b/.test(body) && !/\\usepackage(\[[^\]]*\])?\{[^}]*\bgraphicx?\b[^}]*\}/.test(maskComments(preamble))) {
+		preamble = `${preamble.replace(/\s*$/, '\n')}\\usepackage{graphicx}\n`;
+		notes.push('Added graphicx to the preamble for the figures.');
+	}
 
-	const before = `${preamble}${head.replace(/\s*$/, '\n\n')}`;
+	const before =`${preamble}${head.replace(/\s*$/, '\n\n')}`;
 	const spans: Assembled['spans'] = [];
 	let line = before.split('\n').length;
 	const parts: string[] = [];

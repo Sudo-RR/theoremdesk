@@ -19,6 +19,7 @@ import { CliAgent, CliJsonModel, findCli } from './cliModels';
 import { gatherMaterials, Materials, materialsMarkdown } from './draft/materials';
 import { applyLiterature, CitationEntry, findLiterature, LiteraturePaper, LiteratureResult, literatureMarkdown } from './draft/literature';
 import { CompileResult, compileAndFix, savedSection, SectionCheck, SectionContext, sectionFileName, sectionHeader, sectionsMarkdown, WrittenSection, writeAbstract, writeSection } from './draft/sections';
+import { checkCaption, DraftFigure, FigureScript, figureNumbers, figuresMarkdown, generatedFigure, manuscriptFigures, placeFigures, planFigures, projectNotebooks, runnableScript, writeFigureScript } from './draft/figures';
 import { applyEdit, readText, reviewProposal } from './editReview';
 import { findBundledTools } from './tools';
 import { generateOutline, Outline, outlineMarkdown } from './draft/outline';
@@ -43,6 +44,12 @@ const nodeFs = {
 	readFile: (f: string) => (fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : undefined),
 	listDir: (d: string) => (fs.existsSync(d) ? fs.readdirSync(d) : []),
 };
+
+/** The manuscript's own build files (its PDF, aux, log...), which a compile copy leaves out; figures, PDFs too, are kept. */
+export function isBuildOutput(file: string, manuscript: string): boolean {
+	const stem = path.join(path.dirname(manuscript), path.basename(manuscript, '.tex'));
+	return path.normalize(file).startsWith(`${path.normalize(stem)}.`) && /\.(pdf|aux|log|bbl|blg|out|toc|synctex\.gz|fls|fdb_latexmk)$/.test(file);
+}
 
 function root(): string | undefined {
 	return vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
@@ -288,13 +295,17 @@ export class DraftCommands {
 		fs.writeFileSync(path.join(dir, 'state.json'), JSON.stringify({ version: 1, stage: 'literature', model: model.model, updated: new Date().toISOString(), papers: applied.citations.length, added: applied.added }, null, 1));
 		await vscode.commands.executeCommand('markdown.showPreview', vscode.Uri.file(path.join(dir, 'literature.md')));
 		const library = 'Read Them into the Library';
+		const figures = 'Make the Figures';
 		const write = 'Write the Sections';
 		const choice = await vscode.window.showInformationMessage(
-			`${applied.citations.length} papers are on the reading list; ${applied.added.length} were added to ${path.basename(bibFile)}. Writing the sections comes next.`,
+			`${applied.citations.length} papers are on the reading list; ${applied.added.length} were added to ${path.basename(bibFile)}. The figures come next, then the sections.`,
+			figures,
 			write,
 			...(this.addToLibrary && applied.added.length ? [library] : []),
 		);
-		if (choice === write) {
+		if (choice === figures) {
+			await this.figures();
+		} else if (choice === write) {
 			await this.sections();
 		} else if (choice === library && this.addToLibrary) {
 			const fresh = result.groups.flatMap((g) => g.papers.filter((p) => p.selected && !p.existingKey).map((p) => p.paper));
@@ -307,7 +318,201 @@ export class DraftCommands {
 	}
 
 	/**
-	 * Stage 3: the sections, one at a time, each checked and saved in
+	 * Stage 3: the figures. The manuscript's own are kept; each figure the
+	 * outline asks for that none of them covers gets a Matplotlib script from
+	 * the model, run with TheoremDesk's Python after the author approves it
+	 * (a failed script is fixed once, and approved again). The plan is saved
+	 * in .theoremdesk/draft/figures.json for Write the Sections to place.
+	 */
+	async figures(): Promise<void> {
+		const r = root();
+		if (!r) {
+			return;
+		}
+		const dir = draftDir(r);
+		const loaded = this.loadPlan(r);
+		if (!loaded) {
+			return;
+		}
+		const { materials, outline, manuscript } = loaded;
+		const figuresDir = path.join(dir, 'figures');
+		const previous = this.savedFigures(r, manuscript).filter((f) => f.origin === 'generated');
+		let keep: DraftFigure[] = [];
+		if (previous.length) {
+			const again = 'Make Them Again';
+			const use = 'Keep Them';
+			const pick = await vscode.window.showInformationMessage(`${previous.length} figure${previous.length === 1 ? ' was' : 's were'} made for this draft already.`, { modal: true, detail: previous.map((f) => `${f.label}: ${f.file}`).join('\n') }, use, again);
+			if (!pick) {
+				return;
+			}
+			keep = pick === use ? previous : [];
+		}
+		const existing = this.manuscriptFiguresOf(r, manuscript, materials).filter((e) => !previous.some((g) => g.file === e.file));
+		const plan = planFigures({ ...outline, figures: outline.figures.filter((f) => !keep.some((k) => k.id === f.figure_id)) }, existing);
+		const notes = [...plan.notes];
+		const perFigure = new Map<string, string[]>();
+		const made: DraftFigure[] = [...keep];
+		const python = findBundledTools(vscode.env.appRoot, process.platform, nodeFs)?.python;
+		if (plan.toMake.length && !(python && fs.existsSync(python))) {
+			notes.push(`TheoremDesk's Python isn't available, so ${plan.toMake.length} figure${plan.toMake.length === 1 ? '' : 's'} couldn't be made: ${plan.toMake.map((f) => f.figure_id).join(', ')}. Repair the toolchain from the Environment view and run Make the Figures again.`);
+		} else if (plan.toMake.length) {
+			const model = await this.model();
+			if (!model) {
+				return;
+			}
+			const leanProven = outline.results.some((x) => x.evidence === 'proven_in_lean');
+			const fileFor = (id: string) => {
+				const taken = new Set([...existing.map((e) => path.normalize(e.file)), ...keep.map((k) => path.normalize(k.file))]);
+				let name = `figures/${id}.pdf`;
+				for (let n = 2; taken.has(path.normalize(name)); n++) {
+					name = `figures/${id}-${n}.pdf`;
+				}
+				return name;
+			};
+			const run = async (script: FigureScript, file: string, signal: AbortSignal) => {
+				const out = path.join(path.dirname(manuscript), file);
+				fs.rmSync(out, { force: true });
+				const tool = createAgentTools({ root: r, python: python!, sources: [] }).find((t) => t.name === 'run_python')!;
+				const output = await tool.run({ code: runnableScript(script.code, out) }, signal);
+				const ok = /^Exit 0/.test(output) && fs.existsSync(out) && fs.statSync(out).size > 0;
+				return { ok, output: output.replace(/^Exit \d+\n/, '') };
+			};
+			const scriptPath = (id: string) => path.join(figuresDir, `${id}.py`);
+			const save = (s: FigureScript) => {
+				fs.mkdirSync(figuresDir, { recursive: true });
+				fs.writeFileSync(scriptPath(s.figure.figure_id), `# ${s.figure.figure_id}: ${s.figure.objective}\n# Written by ${model.model} for Draft the Paper. OUT is the figure file; TheoremDesk sets it.\n\n${s.code}\n`);
+			};
+			try {
+				await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: `Making the figures with ${model.model}`, cancellable: true }, async (progress, token) => {
+					const abort = new AbortController();
+					token.onCancellationRequested(() => abort.abort());
+					let pending: FigureScript[] = [];
+					for (const [i, f] of plan.toMake.entries()) {
+						progress.report({ message: `writing the script for ${f.figure_id} (${i + 1} of ${plan.toMake.length})` });
+						const s = await writeFigureScript(model, outline, materials, f, undefined, abort.signal);
+						save(s);
+						pending.push(s);
+					}
+					for (let round = 0; round < 2 && pending.length; round++) {
+						if (!(await this.approveScripts(pending, scriptPath, round > 0))) {
+							notes.push(`Not run: ${pending.map((s) => s.figure.figure_id).join(', ')}. The scripts are in .theoremdesk/draft/figures/.`);
+							break;
+						}
+						const failed: FigureScript[] = [];
+						for (const approved of pending) {
+							// What runs is the file as approved: the author may have edited it.
+							const s = { ...approved, code: nodeFs.readFile(scriptPath(approved.figure.figure_id)) ?? approved.code };
+							progress.report({ message: `running ${s.figure.figure_id}` });
+							const file = fileFor(s.figure.figure_id);
+							const result = await run(s, file, abort.signal);
+							if (result.ok) {
+								const checked = checkCaption(s.caption, figureNumbers(outline, materials, s.figure), leanProven);
+								const fig = generatedFigure(outline, s, file, vscode.workspace.asRelativePath(scriptPath(s.figure.figure_id)), checked.caption);
+								made.push(fig);
+								perFigure.set(fig.id, [...s.warnings, ...s.notes, ...checked.notes, ...(round ? ['Fixed once after an error.'] : [])]);
+							} else if (round === 0) {
+								progress.report({ message: `fixing ${s.figure.figure_id}` });
+								const fixed = await writeFigureScript(model, outline, materials, s.figure, { code: s.code, error: result.output }, abort.signal);
+								save(fixed);
+								failed.push(fixed);
+							} else {
+								notes.push(`${s.figure.figure_id} couldn't be made: its script failed twice. The last error:\n\n\`\`\`\n${result.output.slice(-800)}\n\`\`\``);
+							}
+						}
+						pending = failed;
+					}
+				});
+			} catch (error) {
+				if (/abort/i.test(String(error))) {
+					void vscode.window.showInformationMessage('Stopped. The scripts written so far are in .theoremdesk/draft/figures/; run Make the Figures again to finish.');
+				} else {
+					void vscode.window.showErrorMessage(`Couldn't make the figures: ${(error as Error).message}`);
+				}
+				return;
+			}
+		}
+		const figures = [...plan.figures, ...made];
+		fs.mkdirSync(dir, { recursive: true });
+		fs.writeFileSync(path.join(dir, 'figures.json'), JSON.stringify({ version: 1, figures }, null, 1));
+		fs.writeFileSync(path.join(dir, 'figures.md'), figuresMarkdown(outline.title, figures, outline, notes, perFigure));
+		fs.writeFileSync(path.join(dir, 'state.json'), JSON.stringify({ version: 1, stage: 'figures', updated: new Date().toISOString(), figures: figures.length, made: made.length }, null, 1));
+		await vscode.commands.executeCommand('markdown.showPreview', vscode.Uri.file(path.join(dir, 'figures.md')));
+		const write = 'Write the Sections';
+		const kept = plan.figures.length;
+		const choice = await vscode.window.showInformationMessage(
+			`${figures.length} figure${figures.length === 1 ? '' : 's'} for the draft: ${kept} from the manuscript, ${made.length} made. Writing the sections comes next.`,
+			write,
+		);
+		if (choice === write) {
+			await this.sections();
+		}
+	}
+
+	/** Ask before running model-written scripts; the author can open them first. */
+	private async approveScripts(scripts: FigureScript[], scriptPath: (id: string) => string, fixed: boolean): Promise<boolean> {
+		const runIt = 'Run';
+		const open = 'Open the Scripts';
+		for (;;) {
+			const warnings = scripts.flatMap((s) => s.warnings.map((w) => `${s.figure.figure_id}: ${w}`));
+			const pick = await vscode.window.showWarningMessage(
+				fixed ? `${scripts.length} figure script${scripts.length === 1 ? '' : 's'} failed and ${scripts.length === 1 ? 'was' : 'were'} fixed by the model. Run ${scripts.length === 1 ? 'it' : 'them'} again?` : `Run ${scripts.length} figure script${scripts.length === 1 ? '' : 's'} with TheoremDesk's Python?`,
+				{
+					modal: true,
+					detail: `The model wrote ${scripts.length === 1 ? 'this script' : 'these scripts'}; each should only draw one plot and save it in the manuscript's figures folder.\n\n${scripts.map((s) => `${s.figure.figure_id}: ${s.figure.objective}`).join('\n')}${warnings.length ? `\n\nCheck first:\n${warnings.join('\n')}` : ''}`,
+				},
+				runIt,
+				open,
+			);
+			if (pick !== open) {
+				return pick === runIt;
+			}
+			for (const s of scripts) {
+				await vscode.window.showTextDocument(vscode.Uri.file(scriptPath(s.figure.figure_id)), { preview: false });
+			}
+		}
+	}
+
+	/** The materials, outline and manuscript, or a message saying what to do first. */
+	private loadPlan(r: string): { materials: Materials; outline: Outline; manuscript: string } | undefined {
+		const dir = draftDir(r);
+		let materials: Materials;
+		let outline: Outline;
+		try {
+			materials = JSON.parse(fs.readFileSync(path.join(dir, 'materials.json'), 'utf8')) as Materials;
+			outline = JSON.parse(fs.readFileSync(path.join(dir, 'outline.json'), 'utf8')) as Outline;
+		} catch {
+			void vscode.window.showWarningMessage('Write the outline first (Draft the Paper): the figures and sections follow it.');
+			return undefined;
+		}
+		const manuscript = path.join(r, materials.manuscript?.file ?? 'manuscript/main.tex');
+		if (!fs.existsSync(manuscript)) {
+			void vscode.window.showWarningMessage(`The manuscript ${materials.manuscript?.file ?? 'manuscript/main.tex'} is missing. Run Draft the Paper again to gather the materials.`);
+			return undefined;
+		}
+		return { materials, outline, manuscript };
+	}
+
+	/** The manuscript's figures, each linked to the notebook or script that makes its graphic. */
+	private manuscriptFiguresOf(r: string, manuscript: string, materials: Materials) {
+		const sources = projectNotebooks(r);
+		const texts = new Map(sources.map((s) => [s, nodeFs.readFile(path.join(r, s)) ?? '']));
+		// The whole file name, as a notebook writes it ("pendulum_period.pdf"): a bare stem like "Pendulum" is just a word.
+		const mentions = (s: string, file: string) => texts.get(s)?.includes(path.basename(file)) ?? false;
+		return manuscriptFigures(readText(manuscript), materials, (file) => sources.find((s) => mentions(s, file)), mentions);
+	}
+
+	/** figures.json's figures whose graphic files still exist (manuscript figures as saved). */
+	private savedFigures(r: string, manuscript: string): DraftFigure[] {
+		try {
+			const saved = JSON.parse(fs.readFileSync(path.join(draftDir(r), 'figures.json'), 'utf8')) as { figures: DraftFigure[] };
+			return saved.figures.filter((f) => f.origin === 'manuscript' || fs.existsSync(path.join(path.dirname(manuscript), f.file)));
+		} catch {
+			return [];
+		}
+	}
+
+	/**
+	 * Stage 4: the sections, one at a time, each checked and saved in
 	 * .theoremdesk/draft/sections/ (so a stopped run resumes); then the
 	 * abstract, the manuscript assembled and compiled in a copy (errors sent
 	 * back to the section they're in), and the new manuscript shown as a diff
@@ -349,6 +554,31 @@ export class DraftCommands {
 			return;
 		}
 
+		// The figures: the manuscript's own, read afresh, and those Make the Figures made.
+		const madeFigures = this.savedFigures(r, manuscript).filter((f) => f.origin === 'generated');
+		const figurePlan = planFigures(
+			{ ...outline, figures: outline.figures.filter((f) => !madeFigures.some((m) => m.id === f.figure_id)) },
+			this.manuscriptFiguresOf(r, manuscript, materials).filter((e) => !madeFigures.some((m) => m.file === e.file)),
+		);
+		if (figurePlan.toMake.length && !fs.existsSync(path.join(dir, 'figures.json'))) {
+			const make = 'Make the Figures';
+			const without = 'Write Without Them';
+			const pick = await vscode.window.showInformationMessage(
+				`The outline asks for ${figurePlan.toMake.length} figure${figurePlan.toMake.length === 1 ? '' : 's'} the manuscript doesn't have yet.`,
+				{ modal: true, detail: figurePlan.toMake.map((f) => `${f.figure_id}: ${f.objective}`).join('\n') },
+				make,
+				without,
+			);
+			if (pick === make) {
+				await this.figures();
+				return;
+			}
+			if (pick !== without) {
+				return;
+			}
+		}
+		const figures = [...figurePlan.figures, ...madeFigures.map((f) => ({ ...f, section: Math.min(f.section, outline.sections.length - 1) }))];
+
 		// Resume: sections already written for this outline are kept, unless the author asks otherwise.
 		const sectionsDir = path.join(dir, 'sections');
 		const files = outline.sections.map((s, i) => path.join(sectionsDir, sectionFileName(i, s.title)));
@@ -375,7 +605,7 @@ export class DraftCommands {
 			// none yet
 		}
 		const mode = config().get<'math-physics' | 'ml'>('mode', 'math-physics');
-		const ctx: SectionContext = { outline, materials, citations, written: new Map(), mode };
+		const ctx: SectionContext = { outline, materials, citations, written: new Map(), mode, figures };
 		const started = Date.now();
 		let result: { written: WrittenSection[]; abstract: SectionCheck; compiled: CompileResult } | undefined;
 		try {
@@ -389,7 +619,7 @@ export class DraftCommands {
 					for (const [i, s] of outline.sections.entries()) {
 						const old = rewrite ? undefined : saved[i];
 						if (old !== undefined) {
-							written.push({ index: i, title: s.title, tex: old, changes: checks[files[i]] ?? [] });
+							written.push({ index: i, title: s.title, tex: placeFigures(old, figures, i).tex, changes: checks[files[i]] ?? [] });
 						} else {
 							progress.report({ message: `section ${i + 1} of ${outline.sections.length}: ${s.title}${this.isLocal(model) ? ' (a few minutes each with the local model)' : ''}` });
 							const w = await writeSection(model, ctx, i, abort.signal);
@@ -471,7 +701,7 @@ export class DraftCommands {
 		const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'td-draft-compile-'));
 		try {
 			const folder = path.join(temp, 'manuscript');
-			fs.cpSync(path.dirname(manuscript), folder, { recursive: true, filter: (src) => !/\.(pdf|aux|log|bbl|blg|out|synctex\.gz|fls|fdb_latexmk)$/.test(src) });
+			fs.cpSync(path.dirname(manuscript), folder, { recursive: true, filter: (src) => !isBuildOutput(src, manuscript) });
 			fs.writeFileSync(path.join(folder, path.basename(manuscript)), text);
 			const bundled = findBundledTools(vscode.env.appRoot, process.platform, nodeFs);
 			const tool = createAgentTools({ root: temp, python: '', sources: [], texBin: bundled?.texBin }).find((t) => t.name === 'compile_latex')!;

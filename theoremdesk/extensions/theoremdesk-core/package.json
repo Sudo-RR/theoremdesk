@@ -263,6 +263,12 @@
 				"icon": "$(book)"
 			},
 			{
+				"command": "theoremdesk.draft.figures",
+				"title": "Draft the Paper: Make the Figures",
+				"category": "TheoremDesk",
+				"icon": "$(graph)"
+			},
+			{
 				"command": "theoremdesk.draft.sections",
 				"title": "Draft the Paper: Write the Sections",
 				"category": "TheoremDesk",

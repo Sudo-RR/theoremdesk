@@ -337,6 +337,30 @@ test('writing a section: a false Lean claim is sent back once', async () => {
 	assert.match(w.changes[0], /Rewritten once: it claimed a Lean proof/);
 });
 
+test('writing a section: a figure its text never refers to is sent back once', async () => {
+	const fig = { id: 'fig_curve', label: 'fig:curve', caption: 'The period against amplitude.', env: '\\begin{figure}[t]\n\\centering\n\\includegraphics{x.pdf}\n\\caption{C.}\\label{fig:curve}\n\\end{figure}', file: 'x.pdf', origin: 'generated', materials: [], section: 0 };
+	const withFig = { ...ctx(), figures: [fig] };
+	const silent = '```latex\n\\section{Introduction}\nWe compute the period.\n\nIt grows with amplitude.\n```';
+	const refers = '```latex\n\\section{Introduction}\nWe compute the period.\n\nIt grows with amplitude (Figure~\\ref{fig:curve}).\n```';
+	const model = fakeModel([silent, refers]);
+	const w = await S.writeSection(model, withFig, 0);
+	assert.equal(model.calls.length, 2);
+	assert.match(model.calls[1].at(-1).content, /never refers to this figure[^]*fig:curve: The period against amplitude\./);
+	assert.match(w.changes[0], /Rewritten once: it didn't refer to fig:curve/);
+	// Placed after the paragraph that refers to it, not at the end with a note.
+	assert.match(w.tex, /\(Figure~\\ref\{fig:curve\}\)\.\n\n\\begin\{figure\}/);
+	assert.ok(!w.changes.some((c) => /placed at the end/.test(c)));
+	// A rewrite that still doesn't refer to it is not kept; the figure goes at the end.
+	const stubborn = fakeModel([silent, silent]);
+	const w2 = await S.writeSection(stubborn, withFig, 0);
+	assert.equal(stubborn.calls.length, 2);
+	assert.ok(w2.changes.some((c) => /fig:curve is placed at the end/.test(c)));
+	// A figure for another section doesn't ask for a rewrite.
+	const other = fakeModel([silent]);
+	await S.writeSection(other, { ...ctx(), figures: [{ ...fig, section: 2 }] }, 0);
+	assert.equal(other.calls.length, 1);
+});
+
 test('compile and fix: an error goes back to its section, at most twice per section', async () => {
 	const written = [
 		{ index: 0, title: 'Introduction', tex: '\\section{Introduction}\nFine.', changes: [] },

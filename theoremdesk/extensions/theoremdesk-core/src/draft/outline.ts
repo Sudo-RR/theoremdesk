@@ -77,7 +77,7 @@ const COMMON_RULES = `Rules:
    - related_work: 1 to 3 clusters of closely related work, each with 1 to 3 search phrases, the limitation the paper addresses, and the bridge (how this paper goes beyond it).
    - Search phrases are 2 to 6 words, as typed into a paper search, with standard terminology. No quotes, boolean operators, author names or years.
    - named_works: only papers, books or results the materials name explicitly, copied as written. Usually empty.
-5. figures: 0 to 4 plots the paper needs, each with an id (fig_period_vs_amplitude) and what it shows, from which materials. Only plots of data or functions in the materials.
+5. figures: 0 to 4 plots the paper needs, each with an id (fig_period_vs_amplitude) and what it shows, from which materials. Only plots of data or functions in the materials: a curve or a data series, never a few single numbers (those belong in the text).
 6. summary: two sentences on what the paper shows, in the materials' own terms.`;
 
 export const OUTLINE_SYSTEM: Record<DraftMode, string> = {
