@@ -279,8 +279,8 @@ test('missing results: noted when a body section states none of its results', ()
 	assert.ok(!S.checkSection('\\section{The exact period}\nSee above.', ctx(new Map([[1, '\\label{prop:period}']])), 2).changes.some((c) => /Not stated/.test(c)));
 	assert.ok(!S.checkSection('\\section{Conclusion}\nDone.', ctx(), 3).changes.some((c) => /Not stated/.test(c)));
 	// A label defined twice is noted.
-	const twice = S.checkSection('\\section{The exact period}\n\\begin{proposition}\\label{prop:period}T.\\end{proposition}\n\\begin{equation}\\label{prop:period}x\\end{equation}', ctx(), 2);
-	assert.ok(twice.changes.some((c) => /Labelled more than once: prop:period/.test(c)));
+	const twice = S.checkSection('\\section{The exact period}\n\\begin{proposition}\\label{prop:period}T.\\end{proposition}\n\\begin{equation}\\label{eq:x}x\\end{equation}\n\\begin{equation}\\label{eq:x}y\\end{equation}', ctx(), 2);
+	assert.ok(twice.changes.some((c) => /Labelled more than once: eq:x/.test(c)));
 	// The prompt says where a numerical result goes.
 	assert.match(S.sectionMessages(ctx(), 2)[0].content, /numerical: state it in a result environment/);
 	// A result an earlier section states is listed for \ref, not to state again; a restatement is relabelled.
@@ -335,6 +335,28 @@ test('writing a section: a false Lean claim is sent back once', async () => {
 	assert.match(model.calls[1].at(-1).content, /no result of this paper is proven in Lean/);
 	assert.equal(w.tex.trim(), '\\section{Introduction}\\label{sec:introduction}\nWe compute the period.');
 	assert.match(w.changes[0], /Rewritten once: it claimed a Lean proof/);
+});
+
+test('a result stated twice in a section: the second statement and its proof are removed', () => {
+	const tex = '\\section{The exact period}\n\\begin{proposition}\\label{prop:period}\nT = 4K.\n\\end{proposition}\n\nSome text.\n\n\\begin{proposition}\nT = 4K again.\n\\end{proposition}\n\\label{prop:period}\n\\begin{proof}\nBy quadrature.\n\\end{proof}\n\nMore text.\n';
+	const r = S.checkSection(tex, ctx(), 2);
+	assert.equal((r.tex.match(/\\label\{prop:period\}/g) ?? []).length, 1);
+	assert.match(r.tex, /T = 4K\./);
+	assert.doesNotMatch(r.tex, /again|By quadrature/);
+	assert.match(r.tex, /Some text\.\n\nMore text\./);
+	assert.ok(r.changes.some((c) => /Removed a second statement of prop:period \(and its proof\)/.test(c)));
+	assert.ok(!r.changes.some((c) => /Labelled more than once/.test(c)));
+	assert.equal(r.problem, undefined);
+	// The label also on an equation, before the statement: the statement keeps it.
+	const eq = S.checkSection('\\section{The exact period}\n\\begin{equation}\\label{prop:period}\nT = 4K\n\\end{equation}\n\\begin{proposition}\\label{prop:period}\nThe period.\n\\end{proposition}\nAnd \\begin{align}x\\label{prop:period}\\end{align}\n', ctx(), 2);
+	assert.match(eq.tex, /\\begin\{equation\}\\label\{prop:period-eq1\}/);
+	assert.match(eq.tex, /\\begin\{proposition\}\\label\{prop:period\}/);
+	assert.match(eq.tex, /x\\label\{prop:period-eq2\}/);
+	assert.ok(eq.changes.some((c) => /prop:period \(now prop:period-eq1, prop:period-eq2\)/.test(c)));
+	assert.ok(!eq.changes.some((c) => /Labelled more than once/.test(c)));
+	// A label that isn't a result's, or a single statement, is left alone.
+	assert.deepEqual(S.repeatedResults('\\begin{lemma}\\label{lem:x}A\\end{lemma}\\begin{lemma}\\label{lem:x}B\\end{lemma}', outline.results).changes, []);
+	assert.deepEqual(S.repeatedResults(tex.split('Some text.')[0], outline.results).changes, []);
 });
 
 test('section labels: each heading labelled, guessed section references pointed at the right one or flagged', () => {

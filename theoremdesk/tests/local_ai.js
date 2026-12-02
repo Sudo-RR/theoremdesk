@@ -285,6 +285,9 @@ async function main() {
 			const kept = path.join(require('os').tmpdir(), 'td-draft-section-failed.tex');
 			if (!passed) {
 				fs3.writeFileSync(kept, `${final.tex}\n%%%%%%%% the assembled manuscript\n${compiled.assembled.text}`);
+			} else {
+				// The last passing section too, to read what the model wrote.
+				fs3.writeFileSync(path.join(require('os').tmpdir(), 'td-draft-section-last.tex'), final.tex);
 			}
 			step(
 				'Draft the Paper: a section written, checked and compiled into the manuscript (local model)',

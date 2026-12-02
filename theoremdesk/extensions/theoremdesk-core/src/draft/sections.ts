@@ -313,6 +313,61 @@ export function checkNumbers(tex: string, known: number[]): SectionCheck {
 const THEOREM_ENVS = ['theorem', 'proposition', 'lemma', 'corollary', 'definition', 'conjecture', 'remark', 'result'];
 
 /**
+ * A result stated more than once in the section with its label: the first
+ * statement stays, and later ones (with a proof right after them) are
+ * removed, so the label is defined once and references go to one place.
+ */
+export function repeatedResults(tex: string, results: OutlineResult[]): SectionCheck {
+	const known = new Set(results.map((r) => r.label));
+	const env = new RegExp(`\\\\begin\\{(${THEOREM_ENVS.join('|')})\\*?\\}([\\s\\S]*?)\\\\end\\{\\1\\*?\\}([ \\t]*\\n?[ \\t]*\\\\label\\{[^}]+\\})?(\\s*\\\\begin\\{proof\\}[\\s\\S]*?\\\\end\\{proof\\})?`, 'g');
+	const seen = new Set<string>();
+	const removed: string[] = [];
+	const out = tex.replace(env, (m, _kind: string, body: string, after?: string, proof?: string) => {
+		const label = /\\label\{([^}]+)\}/.exec(body)?.[1] ?? /\\label\{([^}]+)\}/.exec(after ?? '')?.[1];
+		if (!label || !known.has(label)) {
+			return m;
+		}
+		if (!seen.has(label)) {
+			seen.add(label);
+			return m;
+		}
+		removed.push(proof ? `${label} (and its proof)` : label);
+		return '';
+	});
+	const changes = removed.length ? [`Removed a second statement of ${removed.join(', ')} in this section: the first one stays, so the label is defined once. Check nothing the second one said is lost.`] : [];
+	// The same label also on an equation or elsewhere: the statement keeps it, the others get their own.
+	let text = removed.length ? out.replace(/\n{3,}/g, '\n\n') : out;
+	const spans = [...text.matchAll(env)].map((m) => [m.index!, m.index! + m[0].length]);
+	const renamed: string[] = [];
+	for (const label of known) {
+		const mark = `\\label{${label}}`;
+		const at: number[] = [];
+		for (let i = text.indexOf(mark); i >= 0; i = text.indexOf(mark, i + 1)) {
+			at.push(i);
+		}
+		if (at.length < 2) {
+			continue;
+		}
+		const keep = at.find((i) => spans.some(([a, b]) => i >= a && i < b)) ?? at[0];
+		let n = 0;
+		const names: string[] = [];
+		text = text.replace(new RegExp(mark.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'g'), (m, offset: number) => {
+			if (offset === keep) {
+				return m;
+			}
+			const name = `${label}-eq${++n}`;
+			names.push(name);
+			return `\\label{${name}}`;
+		});
+		renamed.push(`${label} (now ${names.join(', ')})`);
+	}
+	if (renamed.length) {
+		changes.push(`Gave other uses of a result's label their own labels: ${renamed.join(', ')}. The result's statement keeps its label; check any \\ref meant for an equation.`);
+	}
+	return { tex: changes.length ? text : tex, changes };
+}
+
+/**
  * Proofs and Lean claims against the outline: a proof environment after a
  * conjectured result, and "formally verified" or "in Lean" wording when no
  * result is proven in Lean, are flagged with a comment for the author.
@@ -551,13 +606,14 @@ export const resultName = (kind: string) => THEOREM_NAMES[kind] ?? 'Result';
 export function checkSection(tex: string, ctx: SectionContext, index: number): SectionCheck & { problem?: string } {
 	const keys = new Set(ctx.citations.map((c) => c.key));
 	const a = checkCitations(tidyLatex(tex), keys, new Map([...ctx.outline.results.map((r) => [r.label, resultName(r.kind)] as [string, string]), ...(ctx.figures ?? []).map((f) => [f.label, 'Figure'] as [string, string])]));
-	const b = checkNumbers(a.tex, knownNumbers(ctx, index));
+	const twice = repeatedResults(a.tex, ctx.outline.results);
+	const b = checkNumbers(twice.tex, knownNumbers(ctx, index));
 	const c = checkProofs(b.tex, ctx.outline.results);
 	const r = restatedResults(c.tex, ctx, index);
 	const d = sectionRefs(r.tex, ctx, index);
 	// Last, so that the figures (the author's environments, verbatim) go through none of the checks above.
 	const e = placeFigures(d.tex, ctx.figures ?? [], index);
-	return { tex: e.tex, changes: [...a.changes, ...b.changes, ...c.changes, ...r.changes, ...d.changes, ...e.changes, ...missingResults(e.tex, ctx, index)], problem: latexProblem(e.tex) };
+	return { tex: e.tex, changes: [...a.changes, ...twice.changes, ...b.changes, ...c.changes, ...r.changes, ...d.changes, ...e.changes, ...missingResults(e.tex, ctx, index)], problem: latexProblem(e.tex) };
 }
 
 /** Each section's label, sec:<slug>, unique in the paper. */
