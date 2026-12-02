@@ -8,8 +8,8 @@ Last updated: 1 December 2026.
 
 | Suite | Last result | Code it ran on | Notes |
 |---|---|---|---|
-| Unit tests | **170 / 170 pass** | the B9 fix | `node --test test/*.test.js` in the extension |
-| Offline test, Windows | **53 / 54** | the B9 fix (run W8) | The figure check failed: a script that saved no figure (B10, open) |
+| Unit tests | **170 / 170 pass** | the B10 fix | `node --test test/*.test.js` in the extension |
+| Offline test, Windows | **54 / 54 pass** | the B10 fix (run W9) | — |
 | Offline test, Linux (WSL) | **54 / 54 pass** | `2fdec06` (run L5) | The figure check now passes on Linux |
 | In-app test | **10 / 10 pass** | before phase 3's last changes | Only checks that the draft commands are registered; **not run since** |
 | Live full draft (local model) | Run 7 compiled first time, with both manuscript figures in their own sections | `2fdec06` | One undefined section reference (B8, fixed since; not yet confirmed live) |
@@ -76,6 +76,7 @@ Newest first. "Found" is what the run turned up; "Fixed" says where the fix went
 
 | Run | Date | On | Result | Found | Fixed |
 |---|---|---|---|---|---|
+| Offline W9 (Windows) | 2 Dec | the B10 fix | **54 / 54** | The figure script's first version failed and its one fix worked (599 s for the step; it saved with `plt.savefig('OUT')`, a string, which the redirect handles). The section first claimed a Lean proof and referred to neither figure; the one rewrite referred to both and was kept, and the Lean claim stays flagged. The conjecture was converted, and its proof became a heuristic argument. Every result's label was defined once. | — |
 | Offline W8 (Windows) | 2 Dec | the B9 fix | **53 / 54** | The section step passed: every label defined once, the conjecture converted, and the rewrite added the missing `eq:pendulum_eom` and the figure reference. The model didn't repeat a result this time. **New bug B10:** the figure script ran cleanly but saved no figure, even after its one fix. | Recorded only, not fixed. |
 | Offline W7 (Windows) | 2 Dec | the first B9 fix (repeated environments only) | **54 / 54** | The two results were still labelled twice: the second labels weren't on theorem environments (most likely on equations; the section wasn't kept). | The fix now also renames a result's label on equations; the test keeps the section. |
 | Offline W6 (Windows) | 1 Dec | the B8 fix | **54 / 54** | Outline 327 s, 6 sections. The figure script ran (148 s); its numbers 1.5 and 0.0001 were flagged as not in the materials. The section first referred to neither figure; the one rewrite referred to both and was kept. The conjectured `thm:energy_conserved` was stated as a theorem and converted to a conjecture. **New bug B9:** `thm:pendulum_eom` and `thm:energy_conserved` were each stated twice in the section with the same label; noted, compiled. | Recorded only, not fixed. |
@@ -120,13 +121,26 @@ Newest first. "Found" is what the run turned up; "Fixed" says where the fix went
 | B5 | Rewrites add about 2 minutes per section with the local model. | Drafts take 17–25 min | Fine; faster with Claude or ChatGPT |
 | B7 | The conclusion can come out very short (3 lines in live 6, 5 in live 7). | A thin ending | Look at the conclusion's prompt and token cap |
 | B6 | The figure-script number check is heuristic. | Some false flags, and some invented constants can slip through | Keep the approval step; the author reads the script |
-| B10 | The figure script can run cleanly (exit 0) and save no figure, even after its one fix (offline W8: `fig_period_comparison_check`, 626 s). TheoremDesk's fallback saves the current figure only when there is one, so a script that draws nothing, or closes its figure, leaves no file. The step fails; the manuscript's own figures are unaffected. | No figure made; in the app, the author would be told it failed | Not fixed yet. Look at the script (the offline test doesn't keep it); possibly keep a reference to the last figure before `close`, and tell the fix request that no figure was drawn |
 
 B2 (figures not referred to in the text) was fixed in `2fdec06`: a section that never refers to its own figure is sent back once. Live 7 and offline L5 confirmed it.
 
 B8 (guessed section labels) was fixed after `5f9bb6b`: every section heading gets a `sec:<slug>` label, the prompt lists the labels, and a reference to a section label that doesn't exist is pointed at the section whose title it names, or flagged. Run on live 7's sections, it changed `sec:period_verification` to `sec:period-verification`. Not yet confirmed in a live run's PDF.
 
 B9 (a result stated twice in one section, found by W6) was fixed after `206f90a`. A second theorem-like statement of a result in the same section is removed, with a proof right after it. If the result's label is also on an equation, or used elsewhere, the statement keeps it and the others are renamed `<label>-eq1`, `-eq2`. Both cases are noted for the author. The first version handled only repeated environments, and W7 showed that wasn't the case the model hit. In W8 the model didn't repeat a result, so the real-world case is covered only by the unit tests so far. The offline test now keeps the last section it wrote (`td-draft-section-last.tex` in the temp folder), so the next occurrence can be read.
+
+B10 (a figure script that ran cleanly but saved no figure, found by W8) was fixed after `6417683`:
+- Every figure a script makes is kept track of, so one it closed, or made without pyplot, is still saved.
+- The script runs under its own name (`figure_script.py`), and an early `sys.exit(0)` no longer skips the save.
+- A script that really draws nothing now fails with a clear reason, which goes to the model in the one fix request.
+
+Checked with the bundled Python on nine kinds of script:
+- A closed figure, a figure made without pyplot, an early `sys.exit(0)` and a save under another name all save the figure now.
+- A plot inside a function that is never called fails with the reason.
+- A script that raises an error, or exits with a non-zero code, still fails.
+- Normal and Unicode scripts work as before.
+- No stray files are left.
+
+W8's script wasn't kept, so which of these cases it hit is unknown. The offline test now keeps the last figure script and its output (`td-draft-figure-last.py` in the temp folder). W9 passed.
 
 ## 5. Not tested yet: what proper coverage still needs
 

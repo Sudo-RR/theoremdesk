@@ -236,6 +236,8 @@ async function main() {
 				ran = await runScript(script);
 				fixed = true;
 			}
+			// Kept for a look: the last script and what running it printed.
+			fsF.writeFileSync(path.join(require('os').tmpdir(), 'td-draft-figure-last.py'), `${script.code}\n\n# ---- output of the last run\n${ran.output.split('\n').map((l) => `# ${l}`).join('\n')}\n`);
 			const caption = FG.checkCaption(script.caption, FG.figureNumbers(outline, materials, wanted), outline.results.some((x) => x.evidence === 'proven_in_lean'));
 			const made = ran.ok ? FG.generatedFigure(outline, script, figFile, `.theoremdesk/draft/figures/${wanted.figure_id}.py`, caption.caption) : undefined;
 			step(

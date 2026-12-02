@@ -361,15 +361,35 @@ export function runnableScript(code: string, out: string): string {
 		'    kwargs.pop("format", None)',
 		'    return _save(self, OUT, **kwargs)',
 		'_mfig.Figure.savefig = _save_to_out',
+		// Every figure made, so one closed or made without pyplot can still be saved.
+		'_made = []',
+		'_init = _mfig.Figure.__init__',
+		'def _init_and_keep(self, *args, **kwargs):',
+		'    _init(self, *args, **kwargs)',
+		'    _made.append(self)',
+		'_mfig.Figure.__init__ = _init_and_keep',
 		'',
-		code.replace(/^\s*plt\.show\(\s*\)\s*$/gm, ''),
+		// The script runs under its own file name, and an early sys.exit(0) doesn't skip the save below.
+		`_code = compile(${JSON.stringify(code.replace(/^\s*plt\.show\(\s*\)\s*$/gm, ''))}, "figure_script.py", "exec")`,
+		'try:',
+		'    exec(_code, {"__name__": "__main__", "OUT": OUT})',
+		'except SystemExit as _e:',
+		'    if _e.code not in (None, 0):',
+		'        raise',
 		'',
-		'import matplotlib.pyplot as _plt',
-		'if _plt.get_fignums() and not os.path.exists(OUT):',
-		'    _plt.savefig(OUT, bbox_inches="tight")',
+		'if not os.path.exists(OUT):',
+		'    _drawn = [f for f in _made if f.axes]',
+		'    if _drawn:',
+		'        _save(_drawn[-1], OUT, bbox_inches="tight")',
+		'    else:',
+		`        print(${JSON.stringify(NO_FIGURE)})`,
+		'        raise SystemExit(1)',
 		'',
 	].join('\n');
 }
+
+/** What a script that ran but drew nothing is told. */
+export const NO_FIGURE = 'TheoremDesk: the script ran without an error but drew no figure, so nothing was saved. Draw the plot when the script runs (not only inside a function that is never called, or under a condition that is false) and end with plt.savefig(OUT).';
 
 export interface FigureScript {
 	figure: Outline['figures'][number];

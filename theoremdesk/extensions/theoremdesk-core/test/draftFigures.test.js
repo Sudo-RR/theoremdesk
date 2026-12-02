@@ -130,8 +130,16 @@ test('figure scripts: the prompt, the reply, the checks and what runs', () => {
 	const runnable = F.runnableScript(code, 'C:\\m\\figures\\f.pdf');
 	assert.match(runnable, /matplotlib\.use\("Agg"\)\nOUT = "C:\\\\m\\\\figures\\\\f\.pdf"/);
 	assert.doesNotMatch(runnable, /plt\.show\(\)/);
-	assert.match(runnable, /if _plt\.get_fignums\(\) and not os\.path\.exists\(OUT\)/);
 	assert.match(runnable, /_mfig\.Figure\.savefig = _save_to_out/);
+	// Every figure is kept, the script runs under its own name, an early exit(0) still saves, and no figure fails with a reason.
+	assert.match(runnable, /_mfig\.Figure\.__init__ = _init_and_keep/);
+	assert.match(runnable, /_code = compile\(".*", "figure_script\.py", "exec"\)/);
+	assert.match(runnable, /except SystemExit as _e:\n {4}if _e\.code not in \(None, 0\):\n {8}raise/);
+	assert.match(runnable, /_save\(_drawn\[-1\], OUT, bbox_inches="tight"\)/);
+	assert.ok(runnable.includes(`print(${JSON.stringify(F.NO_FIGURE)})\n        raise SystemExit(1)`));
+	// The code is one Python string: quotes, backslashes and newlines survive.
+	const tricky = 'plt.xlabel(r"$\\theta_0$")\nprint("a \\"b\\"")';
+	assert.ok(F.runnableScript(tricky, 'o.pdf').includes(JSON.stringify(tricky)));
 	// Captions: % and _ escaped, numbers and Lean claims noted (not commented: that would break the caption).
 	const c = F.checkCaption('Figure 2: The drift_rate for 9.9 cases, 5% off, verified in Lean.', [5], false);
 	assert.equal(c.caption, 'The drift\\_rate for 9.9 cases, 5\\% off, verified in Lean.');
