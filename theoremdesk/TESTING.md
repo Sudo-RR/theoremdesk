@@ -14,7 +14,7 @@ Last updated: 1 December 2026.
 | In-app test | **10 / 10 pass** | before phase 3's last changes | Only checks that the draft commands are registered; **not run since** |
 | Live full draft (local model) | Run 7 compiled first time, with both manuscript figures in their own sections | `2fdec06` | One undefined section reference (B8, fixed since; not yet confirmed live) |
 
-**Committed:** everything, including phase 5 (`2fdec06`), the B2 fix and the B8 fix.
+**Committed:** everything, including phase 5 (`2fdec06`), and the B2, B8, B9 and B10 fixes.
 
 ## 2. The test suites
 
