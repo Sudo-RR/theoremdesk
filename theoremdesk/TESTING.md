@@ -9,6 +9,7 @@ Last updated: 12 December 2026.
 | Suite | Last result | Code it ran on | Notes |
 |---|---|---|---|
 | Unit tests | **202 / 202 pass** | B7/B11 fixes | TypeScript compilation also passed |
+| Hosted CI | **202 / 202 on each OS** | `c9689f0` | Linux, Windows and macOS; compilation/runtime assets passed; zero skipped tests. [Run](https://github.com/Sudo-RR/theoremdesk/actions/runs/48998243873) |
 | Offline test, Windows | **54 / 54 pass** | the B1 fix (run W10) | Built extension refreshed and compiled module hashes matched before the run |
 | Offline test, Linux (WSL) | **54 / 54 pass** | `2fdec06` (run L5) | The figure check now passes on Linux |
 | In-app test | **10 / 10 pass** | before phase 3's last changes | Only checks that the draft commands are registered; **not run since** |
@@ -96,6 +97,7 @@ Newest first. "Found" is what the run turned up; "Fixed" says where the fix went
 
 | Run | Date | On | Result | Found | Fixed |
 |---|---|---|---|---|---|
+| Hosted CI 2 | 12 Dec | `c9689f0` | **202 / 202** on Linux, Windows and macOS; **0 skipped** | All three jobs installed locked dependencies, compiled and copied runtime assets, and passed the full unit suite. The same Windows probe case also passed under the installed WSL Node runtime (14/14 environment checks). [Run](https://github.com/Sudo-RR/theoremdesk/actions/runs/48998243873). | CI phase complete |
 | Hosted CI 1 | 12 Dec | `6cd21c6` | Windows tests passed; Linux/macOS **201 / 202** | Both Unix runners exposed the same Windows MiKTeX simulation failure: the environment probe classified absolute Windows command paths using the host runner's path rules. The probe now uses the modeled environment's platform. Dependencies, compilation and all other tests passed on each runner. | CI portability fix |
 | CI local check | 12 Dec | TheoremDesk CI setup | **202 / 202**, `npm run compile` passed | Workflow YAML parsed locally; Linux/Windows/macOS matrix, locked dependencies and read-only repository permission. Fifteen inherited VSCodium workflows moved outside the active workflow directory. GitHub Actions is enabled. Hosted validation follows the first push of the new workflow. | CI setup |
 | B7/B11 | 12 Dec | B7/B11 fixes | **202 / 202 unit; 6 / 6 in-app** | Real LaTeX Workshop builds plain and cited documents using the same compiler as drafting; invalid TeX exits 1. The expanded workspace-override test initially failed on `spawn pdflatex ENOENT`, exposing late PATH propagation; default pdflatex/BibTeX tool entries now use absolute bundled paths. The final override test passed. Explicit global choices/custom commands remain untouched. | B7/B11 |
