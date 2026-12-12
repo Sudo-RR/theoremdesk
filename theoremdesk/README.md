@@ -1,8 +1,8 @@
 # The TheoremDesk layer
 
-This repository is a fork of [VSCodium](https://github.com/VSCodium/vscodium)'s build repo. It contains no VS Code source code; the scripts fetch a pinned VS Code release, patch it and build it.
+This repository is based on [VSCodium](https://github.com/VSCodium/vscodium)'s build repo. It contains no VS Code source code; the scripts fetch a pinned VS Code release, patch it and build it.
 
-Everything specific to TheoremDesk lives in this folder. Outside it there are two additions: `.github/README.md` (the repo's front page on GitHub, so VSCodium's own `README.md` stays untouched) and a short hook at the end of `prepare_vscode.sh` that sources `theoremdesk/prepare.sh`. Keeping it that way is what lets us take VSCodium's updates with a plain merge.
+The TheoremDesk build layer lives in this folder. Outside it, `.github/README.md` is the repository's front page, `prepare_vscode.sh` has a short hook that sources `theoremdesk/prepare.sh`, and `.github/workflows/theoremdesk-ci.yml` runs the extension checks. Inherited VSCodium workflows are preserved, inactive, in `.github/upstream-workflows/`.
 
 ## Files
 
@@ -98,6 +98,25 @@ Setup also refuses an install folder too long for the app's deepest file (measur
 `installer/prepare_installer.sh` adds this to VSCodium's `code.iss`: it leaves the models out of the installer's files, includes `installer/theoremdesk.iss` (the option, folder and uninstall entries) and `installer/theoremdesk-code.iss` (the download and install), and generates the model list from `tools/tools.json`. `prepare.sh` runs it, and `build_installer.sh` runs it again with the built app's measurements.
 
 Tested: a silent per-user install downloaded both models (9.5 minutes in all on a home connection); the installed app passed `test_offline.sh` 51/51, its AI using the downloaded models; and uninstalling removed the app, the models and the Programs entry.
+
+## Continuous integration
+
+**TheoremDesk CI** runs on pushes and pull requests to the default branches,
+and can be started manually in Actions. Its Linux, Windows and macOS jobs
+install the locked extension dependencies with the Node version in `.nvmrc`,
+compile the extension and runtime assets, and run the unit suite. No model
+download, cloud key or signing credential is needed. Full offline and
+in-app tests are documented in `TESTING.md`; this fast check does not claim
+to replace them.
+
+To reproduce the extension job locally:
+
+```bash
+cd theoremdesk/extensions/theoremdesk-core
+npm ci --no-audit --no-fund
+npm run compile
+node --test test/*.test.js
+```
 
 ## Taking VSCodium's updates
 
