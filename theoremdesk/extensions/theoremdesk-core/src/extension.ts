@@ -12,6 +12,7 @@ import { LibraryView } from './libraryView';
 import { openCliAgent, Providers } from './providers';
 import { finishWizard, StartupWizard } from './wizardView';
 import { DraftCommands } from './draftCommands';
+import { DraftView } from './draftView';
 import { registerProposedContent } from './editReview';
 import { LocalAiService } from './localAiService';
 import { JsonModel } from './wizard';
@@ -137,10 +138,15 @@ export function activate(context: vscode.ExtensionContext): { testing: object } 
 	// The research agent.
 	const providers = new Providers(context, localAi);
 	context.subscriptions.push(registerProposedContent());
-	const draft = new DraftCommands(providers, localAi, (p) => lib.addPaper(p, true));
+	const draftPanel = new DraftView();
+	const draft = new DraftCommands(providers, localAi, (p) => lib.addPaper(p, true), (stage, message) => draftPanel.progress(stage, message));
 	const agent = new AgentView(context, localAi, providers, () => lib.libraryStore());
 	context.subscriptions.push(
 		agent,
+		draftPanel,
+		vscode.window.registerTreeDataProvider('theoremdesk.draft', draftPanel),
+		vscode.commands.registerCommand('theoremdesk.draft.refresh', () => draftPanel.refresh()),
+		vscode.commands.registerCommand('theoremdesk.draft.open', () => vscode.commands.executeCommand('theoremdesk.draft.focus')),
 		vscode.window.registerWebviewViewProvider('theoremdesk.agent', agent, { webviewOptions: { retainContextWhenHidden: true } }),
 		vscode.commands.registerCommand('theoremdesk.agent.newChat', () => agent.newChat()),
 		vscode.commands.registerCommand('theoremdesk.agent.ask', (text?: string) => agent.ask(typeof text === 'string' ? text : undefined)),
@@ -148,12 +154,12 @@ export function activate(context: vscode.ExtensionContext): { testing: object } 
 		vscode.commands.registerCommand('theoremdesk.agent.openCodex', () => openCliAgent(context, 'codex')),
 		vscode.commands.registerCommand('theoremdesk.agent.openClaudeCode', () => openCliAgent(context, 'claude')),
 		vscode.commands.registerCommand('theoremdesk.newProjectWizard', () => StartupWizard.open(context, localAi, providers)),
-		vscode.commands.registerCommand('theoremdesk.draft.start', () => draft.start()),
-		vscode.commands.registerCommand('theoremdesk.draft.outline', () => draft.outline()),
-		vscode.commands.registerCommand('theoremdesk.draft.literature', () => draft.literature()),
-		vscode.commands.registerCommand('theoremdesk.draft.figures', () => draft.figures()),
-		vscode.commands.registerCommand('theoremdesk.draft.sections', () => draft.sections()),
-		vscode.commands.registerCommand('theoremdesk.draft.review', () => draft.review()),
+		vscode.commands.registerCommand('theoremdesk.draft.start', () => draftPanel.run(() => draft.start())),
+		vscode.commands.registerCommand('theoremdesk.draft.outline', () => draftPanel.run(() => draft.outline())),
+		vscode.commands.registerCommand('theoremdesk.draft.literature', () => draftPanel.run(() => draft.literature())),
+		vscode.commands.registerCommand('theoremdesk.draft.figures', () => draftPanel.run(() => draft.figures())),
+		vscode.commands.registerCommand('theoremdesk.draft.sections', () => draftPanel.run(() => draft.sections())),
+		vscode.commands.registerCommand('theoremdesk.draft.review', () => draftPanel.run(() => draft.review())),
 	);
 	// A project the wizard just created: show it, fill the library, offer the agent's first task.
 	void finishWizard(context, lib, agent);
@@ -175,6 +181,7 @@ export function activate(context: vscode.ExtensionContext): { testing: object } 
 	if (context.extensionMode === vscode.ExtensionMode.Test) {
 		return {
 			testing: {
+				draftPanel: () => draftPanel.getChildren().map((n) => { const item = draftPanel.getTreeItem(n); return { label: item.label, description: item.description, command: item.command?.command }; }),
 				draft: (model?: JsonModel, approve?: (question: string, diffOpen: boolean) => string | undefined | Promise<string | undefined>) => draft.setTesting(model, approve),
 				answerApprovals: (answer: (question: string, diffOpen: boolean) => string | undefined) => agent.setTestApprover(answer),
 				chat: () => agent.chatForTests(),

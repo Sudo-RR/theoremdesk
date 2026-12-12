@@ -31,6 +31,7 @@ import { Providers } from './providers';
 import { FIELDS, JsonModel } from './wizard';
 import { authorSections, manuscriptParts, retainsAuthorText, titleKey } from './draft/authorText';
 import { refineDraft, refinementMarkdown, RefinementState } from './draft/refinement';
+import { DraftStage } from './draft/status';
 
 type DraftModel = 'agent' | 'claude-code' | 'codex';
 
@@ -66,6 +67,7 @@ function config() {
 }
 
 export class DraftCommands {
+	private activity = 0;
 	private testModel?: JsonModel;
 	private testApprover?: (question: string, diffOpen: boolean) => string | undefined | Promise<string | undefined>;
 
@@ -82,7 +84,23 @@ export class DraftCommands {
 		private readonly providers: Providers,
 		private readonly ai: LocalAiService,
 		private readonly addToLibrary?: (paper: Paper) => Promise<void>,
+		private readonly onProgress?: (stage: DraftStage | undefined, message?: string) => void,
 	) {}
+
+	private async track(stage: DraftStage, task: () => Promise<void>): Promise<void> {
+		const activity = ++this.activity;
+		this.onProgress?.(stage, 'Starting…');
+		try { await task(); } finally { if (this.activity === activity) { this.onProgress?.(undefined); } }
+	}
+	private report(progress: vscode.Progress<{ message?: string }>, stage: DraftStage, message: string): void {
+		progress.report({ message }); this.onProgress?.(stage, message);
+	}
+	async start(): Promise<void> { return this.track('materials', () => this.gather()); }
+	async outline(): Promise<void> { return this.track('outline', () => this.writeOutline()); }
+	async literature(): Promise<void> { return this.track('literature', () => this.findLiterature()); }
+	async figures(): Promise<void> { return this.track('figures', () => this.makeFigures()); }
+	async sections(): Promise<void> { return this.track('sections', () => this.writeSections()); }
+	async review(): Promise<void> { return this.track('review', () => this.reviewDraft()); }
 
 	/** The drafting model, after recommending Claude or ChatGPT over the local model. */
 	private async model(): Promise<JsonModel | undefined> {
@@ -135,7 +153,7 @@ export class DraftCommands {
 	}
 
 	/** Stage 0: gather the materials and show them. */
-	async start(): Promise<void> {
+	private async gather(): Promise<void> {
 		const r = root();
 		if (!r) {
 			void vscode.window.showWarningMessage('Open your project folder first.');
@@ -171,7 +189,7 @@ export class DraftCommands {
 	}
 
 	/** Stage 1: the outline, for the author to review. */
-	async outline(): Promise<void> {
+	private async writeOutline(): Promise<void> {
 		const r = root();
 		if (!r) {
 			return;
@@ -194,7 +212,7 @@ export class DraftCommands {
 				(progress, token) => {
 					const abort = new AbortController();
 					token.onCancellationRequested(() => abort.abort());
-					progress.report({ message: 'reading the materials (a few minutes)' });
+					this.report(progress, 'outline', 'Reading the materials');
 					return generateOutline(model, materials, { mode: config().get<'math-physics' | 'ml'>('mode', 'math-physics'), signal: abort.signal });
 				},
 			);
@@ -222,7 +240,7 @@ export class DraftCommands {
 	}
 
 	/** Stage 2: the literature, reviewed by the author, then into the bibliography. */
-	async literature(): Promise<void> {
+	private async findLiterature(): Promise<void> {
 		const r = root();
 		if (!r) {
 			return;
@@ -259,7 +277,7 @@ export class DraftCommands {
 						embedQuery: embeddingQuery,
 						cutoffYear: config().get<number>('cutoffYear', 0) || undefined,
 						bib,
-						onProgress: (message) => progress.report({ message }),
+						onProgress: (message) => this.report(progress, 'literature', message),
 						signal: abort.signal,
 					});
 				},
@@ -300,7 +318,7 @@ export class DraftCommands {
 		}
 		const sources = createSources();
 		const applied = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: 'Adding the reading list to the bibliography' }, (progress) =>
-			applyLiterature(result, bib, sources, (done, total) => progress.report({ message: `${done} of ${total}` })),
+			applyLiterature(result, bib, sources, (done, total) => this.report(progress, 'literature', `${done} of ${total}`)),
 		);
 		fs.mkdirSync(path.dirname(bibFile), { recursive: true });
 		fs.writeFileSync(bibFile, applied.bib);
@@ -339,7 +357,7 @@ export class DraftCommands {
 	 * (a failed script is fixed once, and approved again). The plan is saved
 	 * in .theoremdesk/draft/figures.json for Write the Sections to place.
 	 */
-	async figures(): Promise<void> {
+	private async makeFigures(): Promise<void> {
 		const r = root();
 		if (!r) {
 			return;
@@ -403,7 +421,7 @@ export class DraftCommands {
 					token.onCancellationRequested(() => abort.abort());
 					let pending: FigureScript[] = [];
 					for (const [i, f] of plan.toMake.entries()) {
-						progress.report({ message: `writing the script for ${f.figure_id} (${i + 1} of ${plan.toMake.length})` });
+						this.report(progress, 'figures', `Writing ${f.figure_id} (${i + 1} of ${plan.toMake.length})`);
 						const s = await writeFigureScript(model, outline, materials, f, undefined, abort.signal);
 						save(s);
 						pending.push(s);
@@ -417,7 +435,7 @@ export class DraftCommands {
 						for (const approved of pending) {
 							// What runs is the file as approved: the author may have edited it.
 							const s = { ...approved, code: nodeFs.readFile(scriptPath(approved.figure.figure_id)) ?? approved.code };
-							progress.report({ message: `running ${s.figure.figure_id}` });
+							this.report(progress, 'figures', `Running ${s.figure.figure_id}`);
 							const file = fileFor(s.figure.figure_id);
 							const result = await run(s, file, abort.signal);
 							if (result.ok) {
@@ -426,7 +444,7 @@ export class DraftCommands {
 								made.push(fig);
 								perFigure.set(fig.id, [...s.warnings, ...s.notes, ...checked.notes, ...(round ? ['Fixed once after an error.'] : [])]);
 							} else if (round === 0) {
-								progress.report({ message: `fixing ${s.figure.figure_id}` });
+								this.report(progress, 'figures', `Fixing ${s.figure.figure_id}`);
 								const fixed = await writeFigureScript(model, outline, materials, s.figure, { code: s.code, error: result.output }, abort.signal);
 								save(fixed);
 								failed.push(fixed);
@@ -533,7 +551,7 @@ export class DraftCommands {
 	 * back to the section they're in), and the new manuscript shown as a diff
 	 * to apply, undoably.
 	 */
-	async sections(): Promise<void> {
+	private async writeSections(): Promise<void> {
 		const r = root();
 		if (!r) {
 			return;
@@ -653,7 +671,7 @@ export class DraftCommands {
 						} else if (old !== undefined) {
 							written.push({ index: i, title: s.title, tex: placeFigures(sectionRefs(old, ctx, i).tex, figures, i).tex, changes: checks[files[i]] ?? [] });
 						} else {
-							progress.report({ message: `section ${i + 1} of ${outline.sections.length}: ${s.title}${this.isLocal(model) ? ' (a few minutes each with the local model)' : ''}` });
+							this.report(progress, 'sections', `Section ${i + 1} of ${outline.sections.length}: ${s.title}`);
 							const w = await writeSection(model, ctx, i, abort.signal);
 							fs.writeFileSync(files[i], `${sectionHeader(s.title)}${w.tex}`);
 							checks[files[i]] = w.changes;
@@ -662,14 +680,14 @@ export class DraftCommands {
 						}
 						ctx.written.set(i, written[written.length - 1].tex);
 					}
-					progress.report({ message: 'the abstract' });
+					this.report(progress, 'sections', 'Writing the abstract');
 					const existingAbstract = /\\begin\{abstract\}([\s\S]*?)\\end\{abstract\}/.exec(original)?.[1];
 					const keepAbstract = !!existingAbstract?.replace(/(^|[^\\])%.*$/gm, '$1').trim();
 					const abstract: SectionCheck = keepAbstract ? { tex: existingAbstract!, changes: ['Kept the existing abstract unchanged.'] } : await writeAbstract(model, ctx, abort.signal);
 					const compiled = await compileAndFix(model, ctx, original, [...written, ...extra], keepAbstract ? undefined : abstract.tex, (text) => this.compileCopy(manuscript, text, abort.signal), {
 						fileName: path.basename(manuscript),
 						signal: abort.signal,
-						onProgress: (message) => progress.report({ message }),
+						onProgress: (message) => this.report(progress, 'sections', message),
 					});
 					// Keep the fixes in the saved sections.
 					for (const w of compiled.written) {
@@ -767,7 +785,7 @@ export class DraftCommands {
 	}
 
 	/** Phase 4: score, revise, compile and re-score; the author applies the final diff. */
-	async review(): Promise<void> {
+	private async reviewDraft(): Promise<void> {
 		const r = root();
 		if (!r) { return; }
 		const dir = draftDir(r);
@@ -804,7 +822,7 @@ export class DraftCommands {
 				if (token.isCancellationRequested) { abort.abort(); }
 				try {
 					return await refineDraft(model, ctx, source, (text) => this.compileCopy(manuscript, text, abort.signal), {
-						signal: abort.signal, protectedText, resume, onProgress: (message) => progress.report({ message }),
+						signal: abort.signal, protectedText, resume, onProgress: (message) => this.report(progress, 'review', message),
 						onCheckpoint: (state) => {
 							fs.writeFileSync(checkpointFile, JSON.stringify(state, null, 1));
 							fs.writeFileSync(path.join(dir, 'reviewed.tex'), state.text);

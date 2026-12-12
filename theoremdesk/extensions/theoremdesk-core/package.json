@@ -27,6 +27,8 @@
 	},
 	"contributes": {
 		"commands": [
+			{ "command": "theoremdesk.draft.open", "title": "Draft the Paper: Open Draft Panel", "category": "TheoremDesk", "icon": "$(notebook)" },
+			{ "command": "theoremdesk.draft.refresh", "title": "Refresh Draft Progress", "category": "TheoremDesk", "icon": "$(refresh)" },
 			{
 				"command": "theoremdesk.newResearchProject",
 				"title": "New Research Project...",
@@ -283,6 +285,7 @@
 		],
 		"viewsContainers": {
 			"activitybar": [
+				{ "id": "theoremdesk-drafting", "title": "Draft the Paper", "icon": "media/draft.svg" },
 				{
 					"id": "theoremdesk",
 					"title": "TheoremDesk",
@@ -291,6 +294,7 @@
 			]
 		},
 		"views": {
+			"theoremdesk-drafting": [{ "id": "theoremdesk.draft", "name": "Draft the Paper" }],
 			"theoremdesk": [
 				{
 					"id": "theoremdesk.environment",
@@ -320,6 +324,7 @@
 			]
 		},
 		"viewsWelcome": [
+			{ "view": "theoremdesk.draft", "contents": "Open your research project to gather materials, plan, write and review a paper. Saved stages stay on this computer.\n[Open a Project](command:vscode.openFolder)" },
 			{
 				"view": "theoremdesk.environment",
 				"contents": "Checking Python, Lean and TeX..."
@@ -357,6 +362,7 @@
 				}
 			],
 			"view/title": [
+				{ "command": "theoremdesk.draft.refresh", "when": "view == theoremdesk.draft", "group": "navigation" },
 				{
 					"command": "theoremdesk.environment.refresh",
 					"when": "view == theoremdesk.environment",

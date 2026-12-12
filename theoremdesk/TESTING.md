@@ -8,17 +8,20 @@ Last updated: 12 December 2026.
 
 | Suite | Last result | Code it ran on | Notes |
 |---|---|---|---|
-| Unit tests | **189 / 189 pass** | phase 4 working tree | TypeScript compilation also passed |
+| Unit tests | **196 / 196 pass** | phase 6 | TypeScript compilation also passed |
 | Offline test, Windows | **54 / 54 pass** | the B1 fix (run W10) | Built extension refreshed and compiled module hashes matched before the run |
 | Offline test, Linux (WSL) | **54 / 54 pass** | `2fdec06` (run L5) | The figure check now passes on Linux |
 | In-app test | **10 / 10 pass** | before phase 3's last changes | Only checks that the draft commands are registered; **not run since** |
 | In-app phase 4 | **9 / 9 pass** | phase 4 working tree | Deterministic model replies, real bundled LaTeX, diff/apply/undo, declined/stale proposals, author-abstract guard and B4 preservation |
+| In-app Draft panel | **12 / 12 pass** | phase 6 | Includes the phase 4 checks plus initial prerequisites, live progress/concurrency and saved-output state |
 | Local phase 4 smoke | **Passed, 3 rounds** | phase 4 working tree | Qwen3.5-9B on Intel Vulkan; two candidates kept, third rejected; 13 min 5 s |
 | Live full draft (local model) | Run 7 compiled first time, with both manuscript figures in their own sections | `2fdec06` | One undefined section reference (B8, fixed since; not yet confirmed live) |
 
 **Committed:** phase 5 (`2fdec06`), the B2, B8, B9 and B10 fixes, and B1 (`996fa8a`).
 
 **Phase 4:** review and revise, conservative author-section preservation (B4), tests and documentation are implemented; validation is recorded below.
+
+**Phase 6:** the native Draft panel shows all six stages, live progress, saved artifacts and section/review resume. It uses the existing commands and editor theme. State is derived from local files when the project reopens.
 
 ## 2. The test suites
 
@@ -34,6 +37,7 @@ They run in seconds, with no model and no network: `npm test`, or `node --test t
 | `draftLiterature.test.js` | 7 | the literature review (phase 2) |
 | `draftSections.test.js` | 21 | the section prompt, extraction, the citation, number, proof, Lean, LaTeX, section-label and missing/restated-result checks; the rewrites; the abstract (including mixed evidence and rewrite acceptance); assembly; compile-and-fix (phase 3) |
 | `draftRefinement.test.js` | 17 | review schema and score comparisons, exact edit anchors, evidence/structure/author guards, compile and warning vetoes, three-round limit, cancellation, resume, context limits, preserved sections and their actual labels; a deliberately failed in-app check must fail the harness |
+| `draftStatus.test.js` | 7 | panel prerequisites, native manifest/icon contracts, corrupt artifacts, matching section headers, changed outlines, stale/applied review checkpoints and containment of manuscript paths |
 | `draftFigures.test.js` | 6 | the manuscript's figures and their notebooks, matching and placement, the script prompt, its checks, save redirection, captions (phase 5) |
 | `generator.test.js` | 5 | project templates |
 | `kernels.test.js` | 6 | Lean kernel checks |
@@ -89,6 +93,7 @@ Newest first. "Found" is what the run turned up; "Fixed" says where the fix went
 
 | Run | Date | On | Result | Found | Fixed |
 |---|---|---|---|---|---|
+| Draft panel | 12 Dec | phase 6 | **196 / 196 unit; 12 / 12 in-app** | Native sidebar, artifact links, initial prerequisites, live stage progress, concurrent command prevention and persisted state. Render checks caught a clipped sixth row in the shared sidebar and an invalid dotted container ID; the new view now has its own valid native activity-bar container, with a manifest regression test. Final packaged-extension screenshot shows all six stages in the actual TheoremDesk theme. An unrelated LaTeX Workshop auto-build tried missing latexmk in the plain test workspace; recorded for the bug-fix phase, with auto-build disabled only in subsequent scratch profiles. No desktop control or cloud account used. | Phase 6 |
 | Local review 2 | 12 Dec | final phase 4 review/compile logic | **Passed smoke**, 785 s | Real Qwen3.5-9B on Intel Vulkan, synthetic harmonic-oscillator draft. Three rounds: two candidates compiled and improved the quality sub-scores with overall unchanged at 5.5; the third did not improve scores and was rejected. Kept clarity 7→9, soundness 8→9, presentation 8→9; protected author text retained and final draft compiled. No avoidable first-pass reference warning or false contradiction about absent Lean proof in the baseline review. This validates the local control flow, not independent scientific quality. Later author-heading/EOL integration changes were verified by unit/in-app tests rather than rerunning inference. | — |
 | Local review 1 | 12 Dec | phase 4, before final prompt/compiler fixes | **Passed smoke**, 377 s | Real Qwen3.5-9B on Intel Vulkan: baseline review, an exact-edit candidate, real LaTeX compile and re-review. Scores did not improve, so the original draft was retained. The reviewer falsely treated two statements about absent Lean formalisation as conflicting; the prompt now explicitly recognises computed/argued/cited evidence and compatible statements of no Lean proof. One-pass compilation without a bibliography produced an avoidable label warning; the existing compile tool now runs a second LaTeX pass there too. | Prompt clarified; compiler fixed; final verification recorded separately. |
 | In-app phase 4 | 12 Dec | phase 4 working tree | **9 / 9** | Activated the development extension in temporary app profiles. Deterministic model replies drove the real review command and bundled LaTeX. Verified scoring/acceptance, reference resolution without a bibliography, an actual diff before apply, Ctrl+Z restoring the source, declining a proposal, the author-owned abstract guard, refusing to overwrite a concurrent author edit, and Write the Sections retaining the author's paragraph, abstract and generated input. Initial launch arguments were split by PowerShell, so that run did not enter test mode; corrected the arguments and ran the harness successfully (8/8), then added the abstract check and reran (9/9). No cloud plan or desktop control used. | B4 |

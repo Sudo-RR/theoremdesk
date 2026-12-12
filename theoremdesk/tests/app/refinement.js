@@ -6,6 +6,8 @@ const assert = require('node:assert/strict');
 const vscode = require('vscode');
 
 exports.run = async function (ext, step) {
+	const initialPanel = ext.exports.testing.draftPanel();
+	step('the Draft panel shows six stages with prerequisites in an empty project', initialPanel.length === 6 && initialPanel[0].command === 'theoremdesk.draft.start' && initialPanel.slice(1).every((s) => !s.command), initialPanel);
 	const root = vscode.workspace.workspaceFolders[0].uri.fsPath;
 	const dir = path.join(root, '.theoremdesk', 'draft');
 	const manuscript = path.join(root, 'manuscript', 'main.tex');
@@ -30,11 +32,15 @@ exports.run = async function (ext, step) {
 	const commands = await vscode.commands.getCommands(true);
 	step('Review and Revise is registered', commands.includes('theoremdesk.draft.review'), 'theoremdesk.draft.review');
 	const axes = ['originality', 'quality', 'clarity', 'significance', 'soundness', 'presentation', 'contribution', 'overall', 'confidence'];
+	const progressRows = [];
+	let checkedConcurrentRun = false;
 	const fake = () => {
 		let reviews = 0, plans = 0;
 		return { model: 'deterministic-app-test', async chat(_messages, options) {
 			let value;
 			if (options.jsonSchema.name === 'draft_review') {
+				progressRows.push(ext.exports.testing.draftPanel().find((s) => s.label === 'Review and Revise'));
+				if (!checkedConcurrentRun) { checkedConcurrentRun = true; await vscode.commands.executeCommand('theoremdesk.draft.sections'); }
 				reviews++;
 				value = { scores: { ...Object.fromEntries(axes.map((k) => [k, 5])), overall: reviews === 1 ? 5 : 6 }, summary: 'A grounded symbolic derivation.', weaknesses: ['Clarify the method.'], revisions: ['Name the symbolic computation.'] };
 			} else {
@@ -52,6 +58,7 @@ exports.run = async function (ext, step) {
 		const applied = fs.readFileSync(manuscript, 'utf8');
 		step('review compiles, resolves references, scores and keeps an improving candidate', checkpoint.complete && checkpoint.rounds[0].accepted && /^Compiled /.test(checkpoint.compileReport) && !/undefined|Label\(s\)/.test(checkpoint.compileReport), JSON.stringify(checkpoint.rounds.map((r) => ({ round: r.round, accepted: r.accepted, reason: r.reason }))));
 		step('review opens a real diff and applies with author words and generated inputs intact', questions.some((q) => q.question === 'Apply the reviewed draft?' && q.diffOpen) && applied.includes('computed symbolically by quadrature') && applied.includes(author), questions);
+		step('the Draft panel shows live progress and blocks simultaneous stages', progressRows.some((s) => /reviewing the baseline/.test(s.description) && !s.command) && questions.every((q) => q.question === 'Apply the reviewed draft?'), progressRows);
 		const doc = await vscode.workspace.openTextDocument(manuscript);
 		await vscode.window.showTextDocument(doc);
 		assert.notEqual(doc.getText(), source, 'undo check must start with an actual edit');
@@ -109,5 +116,13 @@ exports.run = async function (ext, step) {
 		const kept = fs.readFileSync(manuscript, 'utf8');
 		const sectionReport = fs.readFileSync(path.join(dir, 'sections.md'), 'utf8');
 		step('Write the Sections keeps author paragraphs, abstract and generated text inputs (B4)', kept.includes(author) && kept.includes('We compute the period symbolically.') && /Kept the existing author section unchanged/.test(sectionReport), 'Existing author section and generated input retained byte for byte');
+		await vscode.commands.executeCommand('theoremdesk.draft.open');
+		const panel = ext.exports.testing.draftPanel();
+		step('the Draft panel opens and reflects saved outputs after a completed stage', panel.length === 6 && panel.find((s) => s.label === 'Write the Sections').description === 'Assembled draft saved' && panel.find((s) => s.label === 'Review and Revise').command === 'theoremdesk.draft.review', panel);
+		if (process.env.TD_APP_TEST_HOLD_MS) {
+			const commands = await vscode.commands.getCommands(true);
+			if (commands.includes('notifications.clearAll')) { await vscode.commands.executeCommand('notifications.clearAll'); }
+			await new Promise((resolve) => setTimeout(resolve, Math.min(45_000, Math.max(0, Number(process.env.TD_APP_TEST_HOLD_MS) || 0))));
+		}
 	} finally { ext.exports.testing.draft(); }
 };
