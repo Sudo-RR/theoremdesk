@@ -8,6 +8,7 @@ import * as path from 'path';
 import * as vscode from 'vscode';
 import { bootstrap, BootstrapResult } from './bootstrap';
 import { BundledTools, dataDirectory, findBundledTools } from './tools';
+import { bundledLatexRecipe, LatexRecipe, LatexTool } from './latexRecipe';
 
 const nodeFs = {
 	exists: (file: string) => fs.existsSync(file),
@@ -53,6 +54,7 @@ export async function provisionBundledTools(
 	});
 	applyEnvironment(context, result);
 	await ensurePythonDefault(tools, log);
+	await ensureLatexDefault(context, tools, log);
 
 	const failed = result.status.filter((s) => !s.ok);
 	if (failed.length > 0) {
@@ -109,4 +111,22 @@ async function ensurePythonDefault(tools: BundledTools, log: vscode.OutputChanne
 		await config.update('defaultInterpreterPath', tools.python, vscode.ConfigurationTarget.Global);
 		log.appendLine(`Default Python interpreter: ${tools.python}`);
 	}
+}
+
+async function ensureLatexDefault(context: vscode.ExtensionContext, tools: BundledTools, log: vscode.OutputChannel): Promise<void> {
+	const config = vscode.workspace.getConfiguration('latex-workshop');
+	const runner = path.join(context.extensionPath, 'scripts', 'compile_latex.js');
+	if (!fs.existsSync(runner)) { return; }
+	const toolSettings = config.inspect<LatexTool[]>('latex.tools');
+	const recipeSettings = config.inspect<LatexRecipe[]>('latex.recipes');
+	const plan = bundledLatexRecipe(process.execPath, runner, tools.texBin, {
+		defaultRecipe: config.inspect<string>('latex.recipe.default')?.globalValue,
+		tools: toolSettings?.globalValue, recipes: recipeSettings?.globalValue,
+		defaultTools: toolSettings?.defaultValue, defaultRecipes: recipeSettings?.defaultValue,
+	});
+	if (!plan) { return; }
+	for (const [key, value] of [['latex.tools', plan.tools], ['latex.recipes', plan.recipes], ['latex.recipe.default', plan.defaultRecipe]] as const) {
+		if (JSON.stringify(config.inspect(key)?.globalValue) !== JSON.stringify(value)) { await config.update(key, value, vscode.ConfigurationTarget.Global); }
+	}
+	log.appendLine('LaTeX Workshop default: TheoremDesk compiler (bundled pdflatex/BibTeX). Explicit user and project recipes take precedence.');
 }

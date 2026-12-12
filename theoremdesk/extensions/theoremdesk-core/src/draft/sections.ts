@@ -83,6 +83,19 @@ export function isFraming(outline: Outline, index: number): boolean {
 	return index === 0 || index === outline.sections.length - 1 || /introduc|conclu|discussion|summary|outlook/i.test(outline.sections[index].title);
 }
 
+export function isConclusion(outline: Outline, index: number): boolean {
+	return /conclu|discussion|summary|outlook/i.test(outline.sections[index].title) || (index > 0 && index === outline.sections.length - 1);
+}
+
+/** A size check, not a judgement of the conclusion's scientific quality. */
+export function thinConclusion(tex: string, outline: Outline, index: number): boolean {
+	if (!isConclusion(outline, index)) { return false; }
+	const body = stripComments(tex).replace(/\\(?:sub)*section\*?\{[^}]*\}/g, '').replace(/\\label\{[^}]*\}/g, '').trim();
+	const words = body.match(/\b[\p{L}][\p{L}'-]*\b/gu) ?? [];
+	const paragraphs = body.split(/\n\s*\n|\\par\b/).filter((p) => (p.match(/\b[\p{L}][\p{L}'-]*\b/gu) ?? []).length >= 15);
+	return words.length < 120 || paragraphs.length < 3;
+}
+
 /** The start of a written section, for the next ones to stay consistent with: its first paragraph or so. */
 export function sectionOpening(tex: string, max = 600): string {
 	const body = tex.replace(/(^|[^\\])%.*$/gm, '$1').trim();
@@ -128,6 +141,9 @@ export function sectionMessages(ctx: SectionContext, index: number): ChatMessage
 	outline.sections.forEach((s, i) => parts.push(`${i + 1}. ${s.title} [${labels[i] || 'no label; refer by title in prose'}]${i === index ? '   <- write this one' : ''}`));
 	parts.push('', 'TheoremDesk labels new sections as shown in brackets and keeps author sections\' existing labels. Refer to a labelled section only with Section~\\ref{<its label>}; refer to an unlabelled author section by its title in prose.');
 	parts.push('', `## The section to write: ${index + 1}. ${section.title}`, '', `Purpose: ${section.purpose}`, '', 'Points, in order:', ...section.points.map((p) => `- ${p}`));
+	if (isConclusion(outline, index)) {
+		parts.push('', 'Conclusion: write three substantive short paragraphs, about 120 to 200 words in total. First synthesise the question, approach and main findings with their actual evidence status. Then explain the scope and limitations supported by the materials. End with implications or open questions already present in the outline or materials. Do not invent future experiments, new results or a need for Lean formalisation. Avoid repeating the abstract or padding the ending.');
+	}
 	if (section.subsections.length) {
 		parts.push('', `Subsections: ${section.subsections.join('; ')}`);
 	}
@@ -811,7 +827,8 @@ export async function writeSection(model: JsonModel, ctx: SectionContext, index:
 		const missing = missingLabels(check.tex, ctx, index);
 		const lean = leanFlags(check.tex);
 		const unref = unreferencedFigures(check.tex, figs, index);
-		if (missing.length || lean || unref.length) {
+		const thin = Number(thinConclusion(check.tex, ctx.outline, index));
+		if (missing.length || lean || unref.length || thin) {
 			const asks: string[] = [];
 			if (missing.length) {
 				const list = missing.map((r) => `- ${r.label} (${r.kind}; ${SUPPORT_WORDS[r.evidence]}): ${r.statement}`).join('\n');
@@ -824,6 +841,7 @@ export async function writeSection(model: JsonModel, ctx: SectionContext, index:
 				const list = unref.map((f) => `- ${f.label}: ${f.caption || f.objective || ''}`).join('\n');
 				asks.push(`It never refers to ${unref.length === 1 ? 'this figure, which goes in this section' : 'these figures, which go in this section'}:\n${list}\nRefer to ${unref.length === 1 ? 'it' : 'each'} in the paragraph it supports with Figure~\\ref{<label>}, saying only what its caption says it shows. Still write no figure environment.`);
 			}
+			if (thin) { asks.push('The conclusion is too short. Write three substantive paragraphs and at least 120 words: synthesise the supported findings, explain their actual scope and limitations, then discuss only implications or open questions supported by the materials. Add no invented claims or filler.'); }
 			const retry = await model.chat(
 				[...messages, { role: 'assistant', content: first.content }, { role: 'user', content: `That section has ${asks.length === 1 ? 'a problem' : 'problems'}:\n\n${asks.join('\n\n')}\n\nWrite the whole section again, in one \`\`\`latex code block.` }],
 				chatOptions(signal, max),
@@ -832,15 +850,17 @@ export async function writeSection(model: JsonModel, ctx: SectionContext, index:
 			const missingAgain = missingLabels(again.tex, ctx, index).length;
 			const leanAgain = leanFlags(again.tex);
 			const unrefAgain = unreferencedFigures(again.tex, figs, index).length;
+			const thinAgain = Number(thinConclusion(again.tex, ctx.outline, index));
 			if (!again.problem && missingAgain <= missing.length && leanAgain <= lean && unrefAgain <= unref.length
-				&& (missingAgain < missing.length || leanAgain < lean || unrefAgain < unref.length)) {
-				const why = [missing.length ? `it left out ${missing.map((r) => r.label).join(', ')}` : '', lean ? 'it claimed a Lean proof' : '', unref.length ? `it didn't refer to ${unref.map((f) => f.label).join(', ')}` : ''].filter(Boolean).join(', and ');
+				&& thinAgain <= thin && (missingAgain < missing.length || leanAgain < lean || unrefAgain < unref.length || thinAgain < thin)) {
+				const why = [missing.length ? `it left out ${missing.map((r) => r.label).join(', ')}` : '', lean ? 'it claimed a Lean proof' : '', unref.length ? `it didn't refer to ${unref.map((f) => f.label).join(', ')}` : '', thin ? 'the conclusion was too short' : ''].filter(Boolean).join(', and ');
 				changes.length = 0;
 				changes.push(`Rewritten once: ${why}.`, ...again.changes);
 				check = again;
 			}
 		}
 	}
+	if (thinConclusion(check.tex, ctx.outline, index)) { changes.push('The conclusion is still shorter than three substantive paragraphs and 120 words: review its synthesis, scope and limitations.'); }
 	return { index, title, tex: check.tex, changes, problem: check.problem };
 }
 

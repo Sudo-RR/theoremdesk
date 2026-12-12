@@ -8,16 +8,18 @@ Last updated: 12 December 2026.
 
 | Suite | Last result | Code it ran on | Notes |
 |---|---|---|---|
-| Unit tests | **196 / 196 pass** | phase 6 | TypeScript compilation also passed |
+| Unit tests | **202 / 202 pass** | B7/B11 fixes | TypeScript compilation also passed |
 | Offline test, Windows | **54 / 54 pass** | the B1 fix (run W10) | Built extension refreshed and compiled module hashes matched before the run |
 | Offline test, Linux (WSL) | **54 / 54 pass** | `2fdec06` (run L5) | The figure check now passes on Linux |
 | In-app test | **10 / 10 pass** | before phase 3's last changes | Only checks that the draft commands are registered; **not run since** |
 | In-app phase 4 | **9 / 9 pass** | phase 4 working tree | Deterministic model replies, real bundled LaTeX, diff/apply/undo, declined/stale proposals, author-abstract guard and B4 preservation |
 | In-app Draft panel | **12 / 12 pass** | phase 6 | Includes the phase 4 checks plus initial prerequisites, live progress/concurrency and saved-output state |
+| In-app LaTeX Workshop | **6 / 6 pass** | B11 fix | Real packaged Electron compiler adapter, plain/BibTeX documents, invalid TeX and a workspace recipe override |
+| Local conclusion | **Passed**, 193 words, 78 s | B7 fix | Three paragraphs on first attempt; compiled with one small overfull box (1.56 pt) |
 | Local phase 4 smoke | **Passed, 3 rounds** | phase 4 working tree | Qwen3.5-9B on Intel Vulkan; two candidates kept, third rejected; 13 min 5 s |
 | Live full draft (local model) | Run 7 compiled first time, with both manuscript figures in their own sections | `2fdec06` | One undefined section reference (B8, fixed since; not yet confirmed live) |
 
-**Committed:** phase 5 (`2fdec06`), the B2, B8, B9 and B10 fixes, and B1 (`996fa8a`).
+**Committed baseline:** phase 5 (`2fdec06`), B2/B8/B9/B10, B1 (`996fa8a`), phase 4/B4 (`489377f`) and the phase 6 Draft panel (`c1f33c8`). B7 and the B11 LaTeX Workshop default fix are included in this change.
 
 **Phase 4:** review and revise, conservative author-section preservation (B4), tests and documentation are implemented; validation is recorded below.
 
@@ -35,13 +37,14 @@ They run in seconds, with no model and no network: `npm test`, or `node --test t
 | `checks.test.js` | 14 | Lean checks |
 | `draft.test.js` | 7 | materials and outline (Draft the Paper, phase 1) |
 | `draftLiterature.test.js` | 7 | the literature review (phase 2) |
-| `draftSections.test.js` | 21 | the section prompt, extraction, the citation, number, proof, Lean, LaTeX, section-label and missing/restated-result checks; the rewrites; the abstract (including mixed evidence and rewrite acceptance); assembly; compile-and-fix (phase 3) |
+| `draftSections.test.js` | 23 | the section prompt, extraction, the citation, number, proof, Lean, LaTeX, section-label and missing/restated-result checks; the rewrites; the abstract (including mixed evidence and rewrite acceptance); conclusion size and safe rewrite; assembly; compile-and-fix (phase 3) |
 | `draftRefinement.test.js` | 17 | review schema and score comparisons, exact edit anchors, evidence/structure/author guards, compile and warning vetoes, three-round limit, cancellation, resume, context limits, preserved sections and their actual labels; a deliberately failed in-app check must fail the harness |
 | `draftStatus.test.js` | 7 | panel prerequisites, native manifest/icon contracts, corrupt artifacts, matching section headers, changed outlines, stale/applied review checkpoints and containment of manuscript paths |
 | `draftFigures.test.js` | 6 | the manuscript's figures and their notebooks, matching and placement, the script prompt, its checks, save redirection, captions (phase 5) |
 | `generator.test.js` | 5 | project templates |
 | `kernels.test.js` | 6 | Lean kernel checks |
 | `latex.test.js` | 8 | LaTeX helpers |
+| `latexRecipe.test.js` | 4 | fresh-profile compiler recipe, explicit user choices, app-owned path refresh, bundled tool paths and preservation of other commands |
 | `library.test.js` | 10 | the Library (full-text literature database) |
 | `literature.test.js` | 10 | literature search and merging |
 | `llm.test.js` | 9 | the local model client |
@@ -93,6 +96,8 @@ Newest first. "Found" is what the run turned up; "Fixed" says where the fix went
 
 | Run | Date | On | Result | Found | Fixed |
 |---|---|---|---|---|---|
+| B7/B11 | 12 Dec | B7/B11 fixes | **202 / 202 unit; 6 / 6 in-app** | Real LaTeX Workshop builds plain and cited documents using the same compiler as drafting; invalid TeX exits 1. The expanded workspace-override test initially failed on `spawn pdflatex ENOENT`, exposing late PATH propagation; default pdflatex/BibTeX tool entries now use absolute bundled paths. The final override test passed. Explicit global choices/custom commands remain untouched. | B7/B11 |
+| Local conclusion | 12 Dec | B7 fix | **Passed**, 78 s | Qwen3.5-9B produced three paragraphs, 193 words on the first attempt. No false Lean claim; the combined manuscript compiled with one 1.56 pt overfull box. No extra rewrite was needed. Script: `tests/conclusion_local.js`. | B7 |
 | Draft panel | 12 Dec | phase 6 | **196 / 196 unit; 12 / 12 in-app** | Native sidebar, artifact links, initial prerequisites, live stage progress, concurrent command prevention and persisted state. Render checks caught a clipped sixth row in the shared sidebar and an invalid dotted container ID; the new view now has its own valid native activity-bar container, with a manifest regression test. Final packaged-extension screenshot shows all six stages in the actual TheoremDesk theme. An unrelated LaTeX Workshop auto-build tried missing latexmk in the plain test workspace; recorded for the bug-fix phase, with auto-build disabled only in subsequent scratch profiles. No desktop control or cloud account used. | Phase 6 |
 | Local review 2 | 12 Dec | final phase 4 review/compile logic | **Passed smoke**, 785 s | Real Qwen3.5-9B on Intel Vulkan, synthetic harmonic-oscillator draft. Three rounds: two candidates compiled and improved the quality sub-scores with overall unchanged at 5.5; the third did not improve scores and was rejected. Kept clarity 7→9, soundness 8→9, presentation 8→9; protected author text retained and final draft compiled. No avoidable first-pass reference warning or false contradiction about absent Lean proof in the baseline review. This validates the local control flow, not independent scientific quality. Later author-heading/EOL integration changes were verified by unit/in-app tests rather than rerunning inference. | — |
 | Local review 1 | 12 Dec | phase 4, before final prompt/compiler fixes | **Passed smoke**, 377 s | Real Qwen3.5-9B on Intel Vulkan: baseline review, an exact-edit candidate, real LaTeX compile and re-review. Scores did not improve, so the original draft was retained. The reviewer falsely treated two statements about absent Lean formalisation as conflicting; the prompt now explicitly recognises computed/argued/cited evidence and compatible statements of no Lean proof. One-pass compilation without a bibliography produced an avoidable label warning; the existing compile tool now runs a second LaTeX pass there too. | Prompt clarified; compiler fixed; final verification recorded separately. |
@@ -141,10 +146,13 @@ Newest first. "Found" is what the run turned up; "Fixed" says where the fix went
 |---|---|---|---|
 | B3 | Honest Lean wording can still be flagged when the negation is more than 80 characters before the claim. | A false flag for the author to clear | Acceptable: flagging is the safe side |
 | B5 | Rewrites add about 2 minutes per section with the local model. | Drafts take 17–25 min | Fine; faster with Claude or ChatGPT |
-| B7 | The conclusion can come out very short (3 lines in live 6, 5 in live 7). | A thin ending | Look at the conclusion's prompt and token cap |
 | B6 | The figure-script number check is heuristic. | Some false flags, and some invented constants can slip through | Keep the approval step; the author reads the script |
 
 B2 (figures not referred to in the text) was fixed in `2fdec06`: a section that never refers to its own figure is sent back once. Live 7 and offline L5 confirmed it.
+
+B7 is fixed for newly generated conclusions: three grounded paragraphs/120–200 words, with one combined rewrite when the ending has fewer than 120 words or three substantive paragraphs. The retry must not worsen Lean, missing-result or figure-reference checks. The existing 2,000-token cap was checked and retained. Persistent short endings are flagged; author-owned conclusions are preserved.
+
+B11 (LaTeX Workshop's stock latexmk default, discovered in the phase 6 render check) is fixed for fresh profiles. A small adapter delegates to the existing compile tool through the packaged Electron executable in Node mode. It uses bundled pdflatex/BibTeX and handles documents with or without a bibliography. The standard first-recipe selector allows workspace recipe arrays to override the app recipe. Default pdflatex/BibTeX tool paths are absolute because Workshop's environment did not reliably inherit late PATH updates. Explicit global recipe settings and custom commands remain the user's choice. Real Windows app tests passed; macOS/Linux app integration remains to be verified.
 
 B1 (unsupported proof wording in the abstract) is fixed in `996fa8a`. The prompt distinguishes proven, argued and cited results from computed, numerical and conjectured results. Unsupported proof claims trigger one combined rewrite with Lean claims; a retry is kept only when neither claim count increases and at least one decreases. Remaining claims are flagged. Mixed-evidence outlines use result-label and statement words to identify the subject conservatively, rather than letting one supported result license every claim. This is a wording heuristic, not semantic proof verification; paraphrases and negation scope can still cause false flags or missed claims. Unit tests use fake models; the offline suite exercises the wider drafting pipeline but does not write an abstract, so live abstract wording has not been confirmed.
 

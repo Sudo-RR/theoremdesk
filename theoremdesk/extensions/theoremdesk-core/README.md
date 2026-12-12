@@ -9,6 +9,10 @@ Built into TheoremDesk. It adds:
 - The **Environment** view (⊢ icon in the activity bar) and status bar item. They check Git, Python, Lean (elan), TeX and Windows long-path support, plus the open project's `.venv`, Lean version, prebuilt Mathlib and Lean build. Each problem has a one-click fix that runs in its own terminal. The checks live in `src/checks.ts` and don't use the VS Code API, so they're tested against a fake machine.
 - Research defaults: basedpyright as the Python language server (`python.languageServer: None`).
 
+## Bundled LaTeX builds
+
+Fresh profiles use the **TheoremDesk (bundled)** LaTeX Workshop recipe. It delegates to TheoremDesk's existing compiler: bundled `pdflatex`, BibTeX when needed, and enough passes to resolve references. It needs no `latexmk` or Perl. The PDF is written beside the manuscript. Existing global recipe choices and custom commands are preserved, and a workspace's own recipe list/default takes precedence. The standard pdflatex and BibTeX entries point directly at the bundled binaries, so workspace recipes do not depend on the system PATH. For a custom output layout or engine, use an explicit project recipe.
+
 ## The New Project Wizard
 
 **TheoremDesk: New Project Wizard** (also under File → New File..., and opened when TheoremDesk starts without a folder: `theoremdesk.wizard.showOnStartup`) defines a project in five steps and does the work:
@@ -89,6 +93,8 @@ Existing author sections and a nonempty abstract are kept unchanged when writing
 **The Draft panel** has its own document icon in the activity bar (**Draft the Paper: Open Draft Panel** from the command palette). Its six native rows show gathered materials, outline, literature, figures, sections and review. Click a stage to run it, or resume sections/review from their saved files; expand it to open its outputs or edit its JSON. Progress messages appear on the active stage, and a second stage cannot start while one is running. Corrupt files show a warning with recovery instructions, partial runs show what is saved, and a review of an older manuscript is marked for a fresh run. Refresh re-reads the files; reopening the project restores the same progress without an account or network connection.
 
 The abstract is checked for unsupported proof wording as well as false Lean claims. Computed, numerical and conjectured results must retain that status. A claim triggers at most one rewrite, kept only if one claim count improves and neither gets worse; remaining claims are flagged in the checks. This wording check is heuristic, so the author still needs to review the abstract.
+
+New conclusions are prompted as three substantive paragraphs (about 120 to 200 words): supported findings, scope/limitations, then grounded implications or open questions. A shorter ending shares the existing single rewrite attempt with result, Lean and figure-reference corrections; a longer retry cannot worsen those checks. The 2,000-token cap remains ample. A still-short ending is flagged for author review, and existing author-owned conclusions remain unchanged.
 
 **Models.** Drafting works with TheoremDesk Local (Qwen3.5-9B): the outline takes a few minutes on a laptop. But writing a paper takes hours on a laptop, and a small model's prose and arguments are noticeably weaker. So when the local model is selected, TheoremDesk strongly recommends connecting Claude or ChatGPT first (`theoremdesk.draft.model`):
 

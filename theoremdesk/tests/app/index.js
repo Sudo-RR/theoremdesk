@@ -22,6 +22,12 @@ exports.run = async function run() {
 		const ext = vscode.extensions.getExtension('theoremdesk.theoremdesk-core');
 		await ext.activate();
 		step('the TheoremDesk extension activates', ext.isActive, ext.packageJSON.version);
+		if (process.env.TD_APP_TEST_MODE === 'latex') {
+			await require('./latex').run(ext, step);
+			save('finished');
+			if (results.some((s) => !s.ok)) { throw new Error('The LaTeX integration checks failed. See TD_APP_TEST_OUT.'); }
+			return;
+		}
 		if (process.env.TD_APP_TEST_MODE === 'refinement') {
 			await require('./refinement').run(ext, step);
 			save('finished');

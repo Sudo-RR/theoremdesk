@@ -253,6 +253,40 @@ function fakeModel(replies) {
 	};
 }
 
+const fullerConclusion = '\\section{Conclusion}\n' + [
+	'We studied the period of the nonlinear pendulum using the symbolic calculation in the supplied materials. The resulting expression relates the period to an elliptic integral. This is a computed result, and its interpretation should remain tied to that derivation rather than being presented as an independently formalised theorem.',
+	'The scope of the calculation is the model and assumptions already described in the paper. Its numerical comparison supports the stated agreement within that setting. It does not establish a broader claim for different systems or replace the argument needed for the separate statement about conservation of energy.',
+	'The conservation statement therefore remains a conjecture in this manuscript. Distinguishing this open question from the computed period clarifies what the present work contributes and what it leaves unresolved. The supported symbolic expression and the reported numerical comparison provide the conclusions available from the current materials, without assuming additional experiments or proofs.'
+].join('\n\n');
+
+test('conclusions request a substantive synthesis and get one combined length rewrite', async () => {
+	assert.equal(S.thinConclusion(fullerConclusion, outline, 3), false);
+	assert.equal(S.thinConclusion('\\section{Conclusion}\nWe computed it.', outline, 3), true);
+	assert.equal(S.thinConclusion('\\section{Introduction}\nShort is fine.', outline, 0), false);
+	assert.match(S.sectionMessages(ctx(), 3).at(-1).content, /three substantive short paragraphs/);
+	const m = fakeModel(['\\section{Conclusion}\nWe computed the period.', fullerConclusion]);
+	const options = [], chat = m.chat.bind(m);
+	m.chat = async (messages, opts) => { options.push(opts); return chat(messages); };
+	const written = await S.writeSection(m, ctx(), 3);
+	assert.equal(m.calls.length, 2);
+	assert.equal(options[0].maxTokens, 2000, 'the existing token cap is already ample');
+	assert.match(written.changes[0], /conclusion was too short/);
+	assert.equal(S.thinConclusion(written.tex, outline, 3), false);
+});
+
+test('a longer conclusion cannot introduce a Lean claim; a stubborn short ending stays flagged', async () => {
+	const short = '\\section{Conclusion}\nWe computed the period.';
+	const worse = fakeModel([short, fullerConclusion + '\nThis is formally verified in Lean.']);
+	const a = await S.writeSection(worse, ctx(), 3);
+	assert.ok(S.thinConclusion(a.tex, outline, 3));
+	assert.doesNotMatch(a.tex, /formally verified/);
+	assert.ok(a.changes.some((s) => /conclusion is still shorter/.test(s)));
+	const stubborn = fakeModel([short, short]);
+	const b = await S.writeSection(stubborn, ctx(), 3);
+	assert.equal(stubborn.calls.length, 2);
+	assert.ok(b.changes.some((s) => /conclusion is still shorter/.test(s)));
+});
+
 test('writing a section: checked, and retried once when its LaTeX does not balance', async () => {
 	const bad = '```latex\n\\section{The exact period}\n\\begin{proposition}\\label{prop:period}\nT~\\cite{fake1}.\n\\end{theorem}\n```';
 	const good = '```latex\n\\section{The exact period}\n\\begin{proposition}\\label{prop:period}\nT~\\cite{bender2007,fake1}, at 9.99.\n\\end{proposition}\n```';
