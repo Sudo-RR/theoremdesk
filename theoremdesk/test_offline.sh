@@ -153,9 +153,7 @@ repairs_broken_lean() {
 check "a launch repairs a deleted elan and toolchain link" repairs_broken_lean
 
 bundle_untouched() {
-  local changed
-  changed="$( find "${TOOLS}" -newer "${STAMP}" -print 2> /dev/null | grep -v '__pycache__' | head -5 )"
-  [[ -z "${changed}" ]] || { echo "first launch wrote into the bundle:"; echo "${changed}"; return 1; }
+  "${PY}" "${TD_DIR}/tests/bundle_untouched.py" "${TOOLS}" "${STAMP}"
 }
 check "first launch never writes into the installed bundle" bundle_untouched
 

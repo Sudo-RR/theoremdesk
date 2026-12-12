@@ -237,6 +237,8 @@ test('saved sections: resumed only for the same outline section', () => {
 	const text = `${S.sectionHeader('The exact period')}\\section{The exact period}\nX.\n`;
 	assert.equal(S.savedSection(text, 'The exact period'), '\\section{The exact period}\nX.\n');
 	assert.equal(S.savedSection(text, 'Another title'), undefined);
+	const crlfBody = '\\section{The exact period}\r\nAuthor-edited body.\r\n';
+	assert.equal(S.savedSection(S.sectionHeader('The exact period').replace(/\n/g, '\r\n') + crlfBody, 'The exact period'), crlfBody);
 	assert.equal(S.sectionFileName(2, 'The exact period: elliptic K(k)!'), '03-the-exact-period-elliptic-k-k.tex');
 });
 

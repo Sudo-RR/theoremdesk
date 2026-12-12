@@ -80,6 +80,16 @@ export class DraftCommands {
 	private async choose(question: string, options: vscode.MessageOptions, ...choices: string[]): Promise<string | undefined> {
 		return this.testApprover ? this.testApprover(question, proposalOpen()) : vscode.window.showInformationMessage(question, options, ...choices);
 	}
+	private async warn(question: string, options: vscode.MessageOptions, ...choices: string[]): Promise<string | undefined> {
+		return this.testApprover ? this.testApprover(question, proposalOpen()) : vscode.window.showWarningMessage(question, options, ...choices);
+	}
+	private async scriptChoice(choice: PromiseLike<string | undefined>, signal: AbortSignal): Promise<string | undefined> {
+		signal.throwIfAborted();
+		let stop!: () => void;
+		const stopped = new Promise<never>((_resolve, reject) => { stop = () => reject(new Error('Figure approval aborted.')); });
+		signal.addEventListener('abort', stop, { once: true });
+		try { return await Promise.race([choice, stopped]); } finally { signal.removeEventListener('abort', stop); }
+	}
 	constructor(
 		private readonly providers: Providers,
 		private readonly ai: LocalAiService,
@@ -374,7 +384,7 @@ export class DraftCommands {
 		if (previous.length) {
 			const again = 'Make Them Again';
 			const use = 'Keep Them';
-			const pick = await vscode.window.showInformationMessage(`${previous.length} figure${previous.length === 1 ? ' was' : 's were'} made for this draft already.`, { modal: true, detail: previous.map((f) => `${f.label}: ${f.file}`).join('\n') }, use, again);
+			const pick = await this.choose(`${previous.length} figure${previous.length === 1 ? ' was' : 's were'} made for this draft already.`, { modal: true, detail: previous.map((f) => `${f.label}: ${f.file}`).join('\n') }, use, again);
 			if (!pick) {
 				return;
 			}
@@ -427,14 +437,14 @@ export class DraftCommands {
 						pending.push(s);
 					}
 					for (let round = 0; round < 2 && pending.length; round++) {
-						if (!(await this.approveScripts(pending, scriptPath, round > 0))) {
+						if (!(await this.approveScripts(pending, scriptPath, round > 0, abort.signal))) {
 							notes.push(`Not run: ${pending.map((s) => s.figure.figure_id).join(', ')}. The scripts are in .theoremdesk/draft/figures/.`);
 							break;
 						}
 						const failed: FigureScript[] = [];
 						for (const approved of pending) {
 							// What runs is the file as approved: the author may have edited it.
-							const s = { ...approved, code: nodeFs.readFile(scriptPath(approved.figure.figure_id)) ?? approved.code };
+							const s = { ...approved, code: readText(scriptPath(approved.figure.figure_id)) };
 							this.report(progress, 'figures', `Running ${s.figure.figure_id}`);
 							const file = fileFor(s.figure.figure_id);
 							const result = await run(s, file, abort.signal);
@@ -472,8 +482,9 @@ export class DraftCommands {
 		await vscode.commands.executeCommand('markdown.showPreview', vscode.Uri.file(path.join(dir, 'figures.md')));
 		const write = 'Write the Sections';
 		const kept = plan.figures.length;
-		const choice = await vscode.window.showInformationMessage(
+		const choice = await this.choose(
 			`${figures.length} figure${figures.length === 1 ? '' : 's'} for the draft: ${kept} from the manuscript, ${made.length} made. Writing the sections comes next.`,
+			{},
 			write,
 		);
 		if (choice === write) {
@@ -482,12 +493,13 @@ export class DraftCommands {
 	}
 
 	/** Ask before running model-written scripts; the author can open them first. */
-	private async approveScripts(scripts: FigureScript[], scriptPath: (id: string) => string, fixed: boolean): Promise<boolean> {
+	private async approveScripts(scripts: FigureScript[], scriptPath: (id: string) => string, fixed: boolean, signal: AbortSignal): Promise<boolean> {
 		const runIt = 'Run';
 		const open = 'Open the Scripts';
 		for (;;) {
+			signal.throwIfAborted();
 			const warnings = scripts.flatMap((s) => s.warnings.map((w) => `${s.figure.figure_id}: ${w}`));
-			const pick = await vscode.window.showWarningMessage(
+			const pick = await this.scriptChoice(this.warn(
 				fixed ? `${scripts.length} figure script${scripts.length === 1 ? '' : 's'} failed and ${scripts.length === 1 ? 'was' : 'were'} fixed by the model. Run ${scripts.length === 1 ? 'it' : 'them'} again?` : `Run ${scripts.length} figure script${scripts.length === 1 ? '' : 's'} with TheoremDesk's Python?`,
 				{
 					modal: true,
@@ -495,13 +507,16 @@ export class DraftCommands {
 				},
 				runIt,
 				open,
-			);
+			), signal);
 			if (pick !== open) {
 				return pick === runIt;
 			}
 			for (const s of scripts) {
 				await vscode.window.showTextDocument(vscode.Uri.file(scriptPath(s.figure.figure_id)), { preview: false });
 			}
+			// A non-modal choice lets the author actually edit the open files.
+			const edited = await this.scriptChoice(this.choose('Edit the scripts, then choose Run Edited Scripts. Unsaved edits are included.', {}, 'Run Edited Scripts', 'Cancel'), signal);
+			return edited === 'Run Edited Scripts';
 		}
 	}
 
@@ -610,7 +625,7 @@ export class DraftCommands {
 		if (figurePlan.toMake.length && !fs.existsSync(path.join(dir, 'figures.json'))) {
 			const make = 'Make the Figures';
 			const without = 'Write Without Them';
-			const pick = await vscode.window.showInformationMessage(
+			const pick = await this.choose(
 				`The outline asks for ${figurePlan.toMake.length} figure${figurePlan.toMake.length === 1 ? '' : 's'} the manuscript doesn't have yet.`,
 				{ modal: true, detail: figurePlan.toMake.map((f) => `${f.figure_id}: ${f.objective}`).join('\n') },
 				make,

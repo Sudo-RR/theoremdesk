@@ -1,7 +1,7 @@
 // Draft-panel state derived from saved artifacts, without the VS Code API.
 import * as path from 'path';
-import { savedSection, sectionFileName } from './sections';
-import { manuscriptParts, titleKey } from './authorText';
+import { plainRefs, savedSection, sectionFileName } from './sections';
+import { authorSections, manuscriptParts, titleKey } from './authorText';
 
 export const DRAFT_STAGES = ['materials', 'outline', 'literature', 'figures', 'sections', 'review'] as const;
 export type DraftStage = typeof DRAFT_STAGES[number];
@@ -50,21 +50,31 @@ export function draftStatus(root: string, read: Reader): DraftStageStatus[] {
 		if (object(figures) && Array.isArray(figures.figures)) { Object.assign(stage('figures'), { status: 'saved', detail: `${figures.figures.length} figures saved` }); }
 		invalid('figures', 'figures.json', figures, object(figures) && Array.isArray(figures.figures));
 		const sections = outline.sections as { title: string }[];
-		const count = sections.filter((s, i) => savedSection(read(path.join(base, 'sections', sectionFileName(i, s.title))), s.title) !== undefined).length;
+		const cached = sections.map((s, i) => savedSection(read(path.join(base, 'sections', sectionFileName(i, s.title))), s.title));
+		const count = cached.filter((s) => s !== undefined).length;
 		if (count) { Object.assign(stage('sections'), { status: count === sections.length ? 'saved' : 'partial', detail: count === sections.length ? `${count} sections saved` : `${count} of ${sections.length} saved · resume` }); }
+		const manuscript = path.resolve(root, (materials.manuscript as { file: string }).file);
+		const relative = path.relative(root, manuscript);
+		const safe = relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
+		const current = safe ? read(manuscript) : undefined;
 		const assembled = read(path.join(base, 'main.tex'));
 		if (assembled && read(path.join(base, 'sections.md')) !== undefined) {
 			try {
-				const titles = manuscriptParts(assembled).sections.map((s) => titleKey(s.title));
-				if (sections.every((s) => titles.includes(titleKey(s.title)))) { Object.assign(stage('sections'), { status: 'saved', detail: 'Assembled draft saved' }); }
+				const parts = manuscriptParts(assembled);
+				const ownership = json('author-text.json');
+				const validOwnership = Array.isArray(ownership) && ownership.every((s) => typeof s === 'string');
+				const authors = current ? authorSections(current, validOwnership ? read(path.join(base, 'applied.tex')) : undefined, validOwnership ? ownership as string[] : []) : [];
+				const normal = (s: string) => s.replace(/\r\n/g, '\n').trim();
+				const matches = sections.every((s, i) => {
+					const author = authors.find((a) => titleKey(a.title) === titleKey(s.title));
+					const expected = author?.tex ?? (cached[i] !== undefined ? plainRefs(parts.prefix, cached[i]!).body : undefined);
+					return expected !== undefined && parts.sections.some((p) => titleKey(p.title) === titleKey(s.title) && normal(p.tex) === normal(expected));
+				});
+				if (matches && authors.every((a) => parts.sections.some((p) => normal(p.tex) === normal(a.tex)))) { Object.assign(stage('sections'), { status: 'saved', detail: 'Assembled draft saved' }); }
 			} catch { Object.assign(stage('sections'), { status: 'invalid', detail: 'Assembled draft needs attention', reason: 'Open main.tex and check the document and section structure.' }); }
 		}
 		const review = json('review.json');
 		if (object(review) && Array.isArray(review.rounds) && typeof review.source === 'string' && typeof review.complete === 'boolean') {
-			const manuscript = path.resolve(root, (materials.manuscript as { file: string }).file);
-			const relative = path.relative(root, manuscript);
-			const safe = relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
-			const current = safe ? read(manuscript) : undefined;
 			const applied = review.complete && current === review.text && current !== review.source;
 			const stale = current === undefined || (current !== review.source && !applied);
 			Object.assign(stage('review'), { status: stale ? 'ready' : review.complete ? 'saved' : 'partial', detail: stale ? 'Manuscript changed · start a new review' : applied ? 'Reviewed draft applied' : `${review.rounds.length} of 3 rounds saved${review.complete ? '' : ' · resume'}` });

@@ -8,14 +8,16 @@ Last updated: 12 December 2026.
 
 | Suite | Last result | Code it ran on | Notes |
 |---|---|---|---|
-| Unit tests | **202 / 202 pass** | B7/B11 fixes | TypeScript compilation also passed |
+| Unit tests | **206 / 206 pass** | Workflow validation fixes | TypeScript compilation also passed |
 | Hosted CI | **202 / 202 on each OS** | `c9689f0` | Linux, Windows and macOS; compilation/runtime assets passed; zero skipped tests. [Run](https://github.com/Sudo-RR/theoremdesk/actions/runs/48998243873) |
-| Offline test, Windows | **54 / 54 pass** | the B1 fix (run W10) | Built extension refreshed and compiled module hashes matched before the run |
+| Offline test, Windows | **54 / 54 pass** | Workflow validation (run W11) | Real local models, bundled toolchains and read-only bundle audit; built extension refreshed before the run |
 | Offline test, Linux (WSL) | **54 / 54 pass** | `2fdec06` (run L5) | The figure check now passes on Linux |
 | In-app test | **10 / 10 pass** | before phase 3's last changes | Only checks that the draft commands are registered; **not run since** |
 | In-app phase 4 | **9 / 9 pass** | phase 4 working tree | Deterministic model replies, real bundled LaTeX, diff/apply/undo, declined/stale proposals, author-abstract guard and B4 preservation |
 | In-app Draft panel | **12 / 12 pass** | phase 6 | Includes the phase 4 checks plus initial prerequisites, live progress/concurrency and saved-output state |
 | In-app LaTeX Workshop | **6 / 6 pass** | B11 fix | Real packaged Electron compiler adapter, plain/BibTeX documents, invalid TeX and a workspace recipe override |
+| In-app drafting workflow | **15 / 15 pass** | Workflow validation | Synthetic replies, real Python/LaTeX/editor: approval, unsaved script edits, repair/decline, handoff, undo, resume/rewrite, revtex/Elsevier, author figure-star/subfigures/Unicode |
+| Bundle audit tests | **5 pass, 1 skip Windows; 6 pass WSL** | Workflow validation | Windows symlink creation needs privileges; WSL exercises actual symlinks. The scanner does not follow links and limits diagnostics. |
 | Local conclusion | **Passed**, 193 words, 78 s | B7 fix | Three paragraphs on first attempt; compiled with one small overfull box (1.56 pt) |
 | Local phase 4 smoke | **Passed, 3 rounds** | phase 4 working tree | Qwen3.5-9B on Intel Vulkan; two candidates kept, third rejected; 13 min 5 s |
 | Live full draft (local model) | Run 7 compiled first time, with both manuscript figures in their own sections | `2fdec06` | One undefined section reference (B8, fixed since; not yet confirmed live) |

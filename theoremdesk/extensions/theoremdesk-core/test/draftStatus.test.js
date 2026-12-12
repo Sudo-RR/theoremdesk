@@ -12,7 +12,7 @@ function fixture() {
 	const files = new Map();
 	const set = (name, value) => files.set(path.join(dir, name), typeof value === 'string' ? value : JSON.stringify(value));
 	const statuses = () => Object.fromEntries(draftStatus(root, (file) => files.get(file)).map((s) => [s.id, s]));
-	return { files, set, statuses, ready() { set('materials.json', { items: [], manuscript: { file: 'manuscript/main.tex' } }); set('outline.json', outline); } };
+	return { files, set, statuses, ready() { set('materials.json', { items: [], manuscript: { file: 'manuscript/main.tex' } }); set('outline.json', outline); files.set(path.join(root, 'manuscript', 'main.tex'), manuscript); } };
 }
 test('an empty project shows six stages with meaningful prerequisites', () => {
 	const f = fixture(), s = f.statuses();
@@ -59,6 +59,15 @@ test('an assembled draft does not mask an outline whose section titles have chan
 	assert.equal(f.statuses().sections.detail, 'Assembled draft saved');
 	f.set('outline.json', { title, sections: [{ title: 'A new section' }] });
 	assert.equal(f.statuses().sections.status, 'ready');
+});
+test('an old assembled proposal cannot mask a newly interrupted section rewrite', () => {
+	const f = fixture(); f.ready();
+	f.files.set(path.join(root, 'manuscript', 'main.tex'), manuscript);
+	f.set('applied.tex', manuscript); f.set('author-text.json', []);
+	f.set('main.tex', manuscript); f.set('sections.md', '# Old completed run');
+	f.set(`sections/${sectionFileName(0, 'Introduction')}`, sectionHeader('Introduction') + '\\section{Introduction}\nA newer introduction.');
+	assert.equal(f.statuses().sections.status, 'partial');
+	assert.match(f.statuses().sections.detail, /1 of 2 saved/);
 });
 test('review checkpoints distinguish resumable, stale and applied proposals', () => {
 	const f = fixture(); f.ready(); f.files.set(path.join(root, 'manuscript', 'main.tex'), manuscript);

@@ -949,10 +949,11 @@ export const sectionHeader = (title: string) => `% TheoremDesk draft section: ${
 
 /** A saved section's text, if it was written for this title. */
 export function savedSection(text: string | undefined, title: string): string | undefined {
-	if (!text || !text.startsWith(sectionHeader(title))) {
+	const end = text?.indexOf('\n') ?? -1;
+	if (!text || end < 0 || text.slice(0, end).replace(/\r$/, '') !== sectionHeader(title).slice(0, -1)) {
 		return undefined;
 	}
-	return text.slice(sectionHeader(title).length);
+	return text.slice(end + 1);
 }
 
 const THEOREM_NAMES: Record<string, string> = { theorem: 'Theorem', proposition: 'Proposition', lemma: 'Lemma', corollary: 'Corollary', conjecture: 'Conjecture', definition: 'Definition', remark: 'Remark', result: 'Result' };
