@@ -75,7 +75,8 @@ async function probe(env: Env, command: string, prefixArgs: string[], versionArg
 		return undefined;
 	}
 	const version = result.stdout.split(/\r?\n/).find((line) => line.trim().length > 0)?.trim() ?? '';
-	return { command, prefixArgs, version, onPath: !path.isAbsolute(command) };
+	const paths = env.platform === 'win32' ? path.win32 : path.posix;
+	return { command, prefixArgs, version, onPath: !paths.isAbsolute(command) };
 }
 
 /** Try `names` on PATH first, then the absolute `candidates`. */
