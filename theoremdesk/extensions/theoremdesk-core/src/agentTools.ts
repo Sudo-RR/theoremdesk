@@ -366,13 +366,17 @@ export function createAgentTools(ctx: AgentToolContext): AgentTool[] {
 					}
 					await latex();
 					result = await latex();
+				} else if (result.code === 0) {
+					// Resolve labels even without a bibliography, so refinement
+					// sees the final warnings rather than first-pass artefacts.
+					result = await latex();
 				}
 				if (result.code !== 0) {
 					const errors = result.output.split(/\r?\n/).filter((l) => /:\d+: |^! /.test(l));
 					return `Did not compile.\n${(errors.length ? errors : result.output.split(/\r?\n/).slice(-30)).join('\n')}`;
 				}
 				const log = fs.existsSync(path.join(dir, `${name}.log`)) ? fs.readFileSync(path.join(dir, `${name}.log`), 'latin1') : '';
-				const warnings = log.split(/\r?\n/).filter((l) => /undefined|Warning: Citation|Overfull/.test(l)).slice(0, 15);
+				const warnings = log.split(/\r?\n/).filter((l) => /undefined|Warning:|Overfull|Underfull|multiply defined/.test(l)).slice(0, 30);
 				return `Compiled ${path.relative(ctx.root, path.join(dir, `${name}.pdf`))}.${warnings.length ? `\nWarnings:\n${warnings.join('\n')}` : ''}`;
 			},
 		},

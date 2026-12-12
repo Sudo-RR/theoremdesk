@@ -22,6 +22,12 @@ exports.run = async function run() {
 		const ext = vscode.extensions.getExtension('theoremdesk.theoremdesk-core');
 		await ext.activate();
 		step('the TheoremDesk extension activates', ext.isActive, ext.packageJSON.version);
+		if (process.env.TD_APP_TEST_MODE === 'refinement') {
+			await require('./refinement').run(ext, step);
+			save('finished');
+			if (results.some((s) => !s.ok)) { throw new Error('The refinement in-app checks failed. See TD_APP_TEST_OUT.'); }
+			return;
+		}
 
 		// TD_APP_TEST_MODE=restore: only check that the last run's chat came back.
 		if (process.env.TD_APP_TEST_MODE === 'restore') {
@@ -29,11 +35,12 @@ exports.run = async function run() {
 			const users = chat.display.filter((d) => d.kind === 'user').map((d) => d.text.slice(0, 50));
 			step('the saved chat is restored when the project reopens', users.length >= 2 && chat.messages > 4, `${chat.messages} messages, ${chat.display.length} items; questions: ${users.join(' | ')}`);
 			save('finished');
+			if (results.some((s) => !s.ok)) { throw new Error('The saved-chat restore check failed. See TD_APP_TEST_OUT.'); }
 			return;
 		}
 
 		const commands = await vscode.commands.getCommands(true);
-		const wanted = ['theoremdesk.agent.ask', 'theoremdesk.agent.chooseModel', 'theoremdesk.draft.start', 'theoremdesk.draft.outline', 'theoremdesk.draft.literature', 'theoremdesk.draft.figures', 'theoremdesk.draft.sections', 'theoremdesk.library.ask', 'theoremdesk.library.addPdf', 'theoremdesk.ai.status', 'theoremdesk.literature.search'];
+		const wanted = ['theoremdesk.agent.ask', 'theoremdesk.agent.chooseModel', 'theoremdesk.draft.start', 'theoremdesk.draft.outline', 'theoremdesk.draft.literature', 'theoremdesk.draft.figures', 'theoremdesk.draft.sections', 'theoremdesk.draft.review', 'theoremdesk.library.ask', 'theoremdesk.library.addPdf', 'theoremdesk.ai.status', 'theoremdesk.literature.search'];
 		const missing = wanted.filter((c) => !commands.includes(c));
 		step('agent, library and AI commands are registered', missing.length === 0, missing.length ? `missing ${missing.join(', ')}` : wanted.join(', '));
 
@@ -137,4 +144,5 @@ exports.run = async function run() {
 		step('the in-app test runs', false, String(error && error.stack ? error.stack : error));
 	}
 	save('finished');
+	if (results.some((s) => !s.ok)) { throw new Error('The in-app checks failed. See TD_APP_TEST_OUT.'); }
 };

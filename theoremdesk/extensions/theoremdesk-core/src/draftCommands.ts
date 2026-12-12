@@ -20,7 +20,7 @@ import { gatherMaterials, Materials, materialsMarkdown } from './draft/materials
 import { applyLiterature, CitationEntry, findLiterature, LiteraturePaper, LiteratureResult, literatureMarkdown } from './draft/literature';
 import { CompileResult, compileAndFix, savedSection, SectionCheck, SectionContext, sectionFileName, sectionHeader, sectionRefs, sectionsMarkdown, WrittenSection, writeAbstract, writeSection } from './draft/sections';
 import { checkCaption, DraftFigure, FigureScript, figureNumbers, figuresMarkdown, generatedFigure, manuscriptFigures, placeFigures, planFigures, projectNotebooks, runnableScript, writeFigureScript } from './draft/figures';
-import { applyEdit, readText, reviewProposal } from './editReview';
+import { applyEdit, proposalOpen, readText, reviewProposal } from './editReview';
 import { findBundledTools } from './tools';
 import { generateOutline, Outline, outlineMarkdown } from './draft/outline';
 import { Paper, SourceId } from './literature';
@@ -29,6 +29,8 @@ import { LocalAiService } from './localAiService';
 import { createSources } from './sources';
 import { Providers } from './providers';
 import { FIELDS, JsonModel } from './wizard';
+import { authorSections, manuscriptParts, retainsAuthorText, titleKey } from './draft/authorText';
+import { refineDraft, refinementMarkdown, RefinementState } from './draft/refinement';
 
 type DraftModel = 'agent' | 'claude-code' | 'codex';
 
@@ -64,6 +66,18 @@ function config() {
 }
 
 export class DraftCommands {
+	private testModel?: JsonModel;
+	private testApprover?: (question: string, diffOpen: boolean) => string | undefined | Promise<string | undefined>;
+
+	/** Exposed by extension.ts only in ExtensionMode.Test. */
+	setTesting(model?: JsonModel, approve?: (question: string, diffOpen: boolean) => string | undefined | Promise<string | undefined>): void {
+		this.testModel = model;
+		this.testApprover = approve;
+	}
+
+	private async choose(question: string, options: vscode.MessageOptions, ...choices: string[]): Promise<string | undefined> {
+		return this.testApprover ? this.testApprover(question, proposalOpen()) : vscode.window.showInformationMessage(question, options, ...choices);
+	}
 	constructor(
 		private readonly providers: Providers,
 		private readonly ai: LocalAiService,
@@ -72,6 +86,7 @@ export class DraftCommands {
 
 	/** The drafting model, after recommending Claude or ChatGPT over the local model. */
 	private async model(): Promise<JsonModel | undefined> {
+		if (this.testModel) { return this.testModel; }
 		let choice = config().get<DraftModel>('model', 'agent');
 		if (choice === 'agent' && this.providers.current() === 'local') {
 			const claude = 'Use My Claude Plan';
@@ -553,6 +568,20 @@ export class DraftCommands {
 			void vscode.window.showWarningMessage(`The manuscript ${materials.manuscript?.file ?? 'manuscript/main.tex'} is missing. Run Draft the Paper again to gather the materials.`);
 			return;
 		}
+		const original = readText(manuscript);
+		const ownership = this.authorText(r, original);
+		const ownedAbstract = this.authorAbstract(r, original);
+		const kept = new Map<number, string>();
+		const extra: WrittenSection[] = [];
+		for (const section of ownership) {
+			const index = outline.sections.findIndex((s, i) => titleKey(s.title) === titleKey(section.title) && !kept.has(i));
+			if (index >= 0) { kept.set(index, section.tex); }
+			else {
+				const i = outline.sections.length + extra.length;
+				kept.set(i, section.tex);
+				extra.push({ index: i, title: section.title, tex: section.tex, changes: ['Kept an author section not named in the outline.'] });
+			}
+		}
 
 		// The figures: the manuscript's own, read afresh, and those Make the Figures made.
 		const madeFigures = this.savedFigures(r, manuscript).filter((f) => f.origin === 'generated');
@@ -577,18 +606,19 @@ export class DraftCommands {
 				return;
 			}
 		}
-		const figures = [...figurePlan.figures, ...madeFigures.map((f) => ({ ...f, section: Math.min(f.section, outline.sections.length - 1) }))];
+		const figures = [...figurePlan.figures, ...madeFigures.map((f) => ({ ...f, section: Math.min(f.section, outline.sections.length - 1) }))]
+			.filter((f) => !ownership.some((s) => s.tex.includes(`\\label{${f.label}}`)));
 
 		// Resume: sections already written for this outline are kept, unless the author asks otherwise.
 		const sectionsDir = path.join(dir, 'sections');
 		const files = outline.sections.map((s, i) => path.join(sectionsDir, sectionFileName(i, s.title)));
 		const saved = outline.sections.map((s, i) => savedSection(fs.existsSync(files[i]) ? fs.readFileSync(files[i], 'utf8') : undefined, s.title));
-		const done = saved.filter((s) => s !== undefined).length;
+		const done = saved.filter((s, i) => s !== undefined || kept.has(i)).length;
 		let rewrite = false;
 		if (done) {
 			const resume = done === outline.sections.length ? 'Use Them' : `Write the Other ${outline.sections.length - done}`;
 			const all = 'Rewrite All';
-			const pick = await vscode.window.showInformationMessage(`${done} of ${outline.sections.length} sections are already written for this outline.`, { modal: true, detail: 'Edit them in .theoremdesk/draft/sections/ before assembling, if you like.' }, resume, all);
+			const pick = await this.choose(`${done} of ${outline.sections.length} sections are already written for this outline.`, { modal: true, detail: 'Edit them in .theoremdesk/draft/sections/ before assembling, if you like. Existing author sections are kept even when rewriting.' }, resume, all);
 			if (!pick) {
 				return;
 			}
@@ -605,7 +635,7 @@ export class DraftCommands {
 			// none yet
 		}
 		const mode = config().get<'math-physics' | 'ml'>('mode', 'math-physics');
-		const ctx: SectionContext = { outline, materials, citations, written: new Map(), mode, figures };
+		const ctx: SectionContext = { outline, materials, citations, written: new Map(kept), mode, figures, authorSections: kept };
 		const started = Date.now();
 		let result: { written: WrittenSection[]; abstract: SectionCheck; compiled: CompileResult } | undefined;
 		try {
@@ -618,7 +648,9 @@ export class DraftCommands {
 					fs.mkdirSync(sectionsDir, { recursive: true });
 					for (const [i, s] of outline.sections.entries()) {
 						const old = rewrite ? undefined : saved[i];
-						if (old !== undefined) {
+						if (kept.has(i)) {
+							written.push(await writeSection(model, ctx, i, abort.signal));
+						} else if (old !== undefined) {
 							written.push({ index: i, title: s.title, tex: placeFigures(sectionRefs(old, ctx, i).tex, figures, i).tex, changes: checks[files[i]] ?? [] });
 						} else {
 							progress.report({ message: `section ${i + 1} of ${outline.sections.length}: ${s.title}${this.isLocal(model) ? ' (a few minutes each with the local model)' : ''}` });
@@ -631,15 +663,17 @@ export class DraftCommands {
 						ctx.written.set(i, written[written.length - 1].tex);
 					}
 					progress.report({ message: 'the abstract' });
-					const abstract = await writeAbstract(model, ctx, abort.signal);
-					const main = readText(manuscript);
-					const compiled = await compileAndFix(model, ctx, main, written, abstract.tex, (text) => this.compileCopy(manuscript, text, abort.signal), {
+					const existingAbstract = /\\begin\{abstract\}([\s\S]*?)\\end\{abstract\}/.exec(original)?.[1];
+					const keepAbstract = !!existingAbstract?.replace(/(^|[^\\])%.*$/gm, '$1').trim();
+					const abstract: SectionCheck = keepAbstract ? { tex: existingAbstract!, changes: ['Kept the existing abstract unchanged.'] } : await writeAbstract(model, ctx, abort.signal);
+					const compiled = await compileAndFix(model, ctx, original, [...written, ...extra], keepAbstract ? undefined : abstract.tex, (text) => this.compileCopy(manuscript, text, abort.signal), {
 						fileName: path.basename(manuscript),
 						signal: abort.signal,
 						onProgress: (message) => progress.report({ message }),
 					});
 					// Keep the fixes in the saved sections.
 					for (const w of compiled.written) {
+						if (kept.has(w.index)) { continue; }
 						fs.writeFileSync(files[w.index], `${sectionHeader(w.title)}${w.tex}`);
 						checks[files[w.index]] = w.changes;
 					}
@@ -675,7 +709,7 @@ export class DraftCommands {
 		const flagged = written.reduce((n, w) => n + w.changes.length, 0) + abstract.changes.length;
 		const apply = 'Apply';
 		const choice = await reviewProposal(manuscript, compiled.assembled.text, 'the drafted sections', async () =>
-			vscode.window.showInformationMessage(
+			this.choose(
 				`Apply the drafted sections to ${rel}?`,
 				{
 					modal: true,
@@ -685,10 +719,116 @@ export class DraftCommands {
 			),
 		);
 		if (choice === apply) {
+			if (readText(manuscript) !== original || !retainsAuthorText(compiled.assembled.text, ownership.map((s) => s.tex))) {
+				void vscode.window.showWarningMessage('The manuscript changed while drafting, or author text could not be preserved. The proposal is saved; compare it with your latest manuscript before applying it.');
+				return;
+			}
 			await applyEdit(manuscript, compiled.assembled.text);
-			void vscode.window.showInformationMessage(`The draft is in ${rel}. Check the lines marked % TheoremDesk, then compile it with the Run button.`);
+			this.saveOwnership(r, readText(manuscript), [...ownership.map((s) => s.tex), ...(ownedAbstract ? [ownedAbstract] : [])]);
+			const review = 'Review and Revise';
+			if ((await this.choose(`The draft is in ${rel}. Check the lines marked % TheoremDesk, then review and revise it.`, {}, review)) === review) { await this.review(); }
 		} else {
 			void vscode.window.showInformationMessage('Not applied. The assembled draft is saved in .theoremdesk/draft/main.tex, and the sections in .theoremdesk/draft/sections/.');
+		}
+	}
+
+	/** Existing sections are author-owned unless they match the last applied draft. */
+	private authorText(r: string, current: string) {
+		const dir = draftDir(r);
+		let applied: string | undefined;
+		let protectedText: string[] = [];
+		try {
+			applied = fs.readFileSync(path.join(dir, 'applied.tex'), 'utf8');
+			protectedText = JSON.parse(fs.readFileSync(path.join(dir, 'author-text.json'), 'utf8'));
+			if (!Array.isArray(protectedText) || !protectedText.every((s) => typeof s === 'string')) { throw new Error('Invalid ownership metadata'); }
+		} catch { applied = undefined; protectedText = []; /* Unknown ownership: preserve everything. */ }
+		return authorSections(current, applied, protectedText);
+	}
+
+	private saveOwnership(r: string, applied: string, protectedText: string[]): void {
+		// Keep the exact current section on subsequent runs, including additions
+		// around an author's original text made in this accepted draft.
+		const kept = manuscriptParts(applied).sections.filter((s) => protectedText.some((p) => s.tex.replace(/\r\n/g, '\n').includes(p.replace(/\r\n/g, '\n')))).map((s) => s.tex);
+		const abstract = /\\begin\{abstract\}[\s\S]*?\\end\{abstract\}/.exec(applied)?.[0];
+		if (abstract && protectedText.some((p) => p.replace(/\r\n/g, '\n') === abstract.replace(/\r\n/g, '\n'))) { kept.push(abstract); }
+		fs.writeFileSync(path.join(draftDir(r), 'author-text.json'), JSON.stringify(kept, null, 1));
+		fs.writeFileSync(path.join(draftDir(r), 'applied.tex'), applied);
+	}
+
+	private authorAbstract(r: string, current: string): string | undefined {
+		const abstract = /\\begin\{abstract\}[\s\S]*?\\end\{abstract\}/.exec(current)?.[0];
+		if (!abstract) { return undefined; }
+		try {
+			const applied = fs.readFileSync(path.join(draftDir(r), 'applied.tex'), 'utf8');
+			const kept: unknown = JSON.parse(fs.readFileSync(path.join(draftDir(r), 'author-text.json'), 'utf8'));
+			if (!Array.isArray(kept) || !kept.every((s) => typeof s === 'string')) { return abstract; }
+			return applied.includes(abstract) && !kept.includes(abstract) ? undefined : abstract;
+		} catch { return abstract; }
+	}
+
+	/** Phase 4: score, revise, compile and re-score; the author applies the final diff. */
+	async review(): Promise<void> {
+		const r = root();
+		if (!r) { return; }
+		const dir = draftDir(r);
+		let materials: Materials, outline: Outline;
+		let citations: CitationEntry[] = [];
+		try {
+			materials = JSON.parse(fs.readFileSync(path.join(dir, 'materials.json'), 'utf8'));
+			outline = JSON.parse(fs.readFileSync(path.join(dir, 'outline.json'), 'utf8'));
+		} catch { void vscode.window.showWarningMessage('Gather the materials and write the outline before reviewing a draft.'); return; }
+		try { citations = JSON.parse(fs.readFileSync(path.join(dir, 'citations.json'), 'utf8')); } catch { /* no reading list */ }
+		const manuscript = path.join(r, materials.manuscript?.file ?? 'manuscript/main.tex');
+		if (!fs.existsSync(manuscript)) { void vscode.window.showWarningMessage('The manuscript is missing.'); return; }
+		const source = readText(manuscript);
+		const protectedText = this.authorText(r, source).map((s) => s.tex);
+		const abstract = this.authorAbstract(r, source);
+		if (abstract) { protectedText.push(abstract); }
+		const ctx: SectionContext = { materials, outline, citations, written: new Map(), mode: config().get<'math-physics' | 'ml'>('mode', 'math-physics') };
+		const checkpointFile = path.join(dir, 'review.json');
+		let resume: RefinementState | undefined;
+		try { resume = JSON.parse(fs.readFileSync(checkpointFile, 'utf8')); } catch { /* no prior review */ }
+		if (resume?.source === source) {
+			const use = resume.complete ? 'Use Saved Review' : 'Resume Review';
+			const pick = await this.choose(resume.complete ? 'A completed review is saved for this manuscript.' : 'A stopped review is saved for this manuscript.', { modal: true }, use, 'Start Again');
+			if (!pick) { return; }
+			if (pick !== use) { resume = undefined; }
+		} else { resume = undefined; }
+		const model = await this.model();
+		if (!model) { return; }
+		let result: RefinementState;
+		try {
+			result = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: `Reviewing the draft with ${model.model}`, cancellable: true }, async (progress, token) => {
+				const abort = new AbortController();
+				const cancellation = token.onCancellationRequested(() => abort.abort());
+				if (token.isCancellationRequested) { abort.abort(); }
+				try {
+					return await refineDraft(model, ctx, source, (text) => this.compileCopy(manuscript, text, abort.signal), {
+						signal: abort.signal, protectedText, resume, onProgress: (message) => progress.report({ message }),
+						onCheckpoint: (state) => {
+							fs.writeFileSync(checkpointFile, JSON.stringify(state, null, 1));
+							fs.writeFileSync(path.join(dir, 'reviewed.tex'), state.text);
+							fs.writeFileSync(path.join(dir, 'review.md'), refinementMarkdown(state));
+							fs.writeFileSync(path.join(dir, 'state.json'), JSON.stringify({ version: 1, stage: 'review', model: model.model, updated: new Date().toISOString(), rounds: state.rounds.length, complete: state.complete }, null, 1));
+						},
+					});
+				} finally { cancellation.dispose(); }
+			});
+		} catch (error) {
+			if (/abort/i.test(String(error))) { void vscode.window.showInformationMessage('Stopped. Completed review rounds are saved; run Review and Revise again to resume.'); }
+			else { void vscode.window.showErrorMessage(`Couldn't review the draft: ${(error as Error).message}`); }
+			return;
+		}
+		await vscode.commands.executeCommand('markdown.showPreview', vscode.Uri.file(path.join(dir, 'review.md')));
+		if (result.text === source) { void vscode.window.showInformationMessage('Review saved in review.md. No revision passed the checks and improved the scores; your manuscript is unchanged.'); return; }
+		const choice = await reviewProposal(manuscript, result.text, 'reviewed draft', async () => this.choose('Apply the reviewed draft?', {
+			modal: true, detail: 'The right side shows the kept revisions. Author text is preserved. Scores and rejected proposals are in review.md and review.json. Ctrl+Z undoes application.',
+		}, 'Apply'));
+		if (choice === 'Apply') {
+			if (readText(manuscript) !== source) { void vscode.window.showWarningMessage('The manuscript changed during review. The proposal is saved in reviewed.tex; review it against your latest edits.'); return; }
+			await applyEdit(manuscript, result.text);
+			this.saveOwnership(r, readText(manuscript), protectedText);
+			void vscode.window.showInformationMessage('Applied the reviewed draft. Ctrl+Z undoes the change.');
 		}
 	}
 

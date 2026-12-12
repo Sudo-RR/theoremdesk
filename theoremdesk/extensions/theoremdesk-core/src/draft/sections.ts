@@ -114,6 +114,8 @@ export interface SectionContext {
 	/** The figures, each placed in its section by TheoremDesk. */
 	figures?: DraftFigure[];
 	mode?: DraftMode;
+	/** Existing author-owned sections; never rewritten or auto-fixed. */
+	authorSections?: Map<number, string>;
 }
 
 /** The messages for writing section `index`. */
@@ -122,9 +124,9 @@ export function sectionMessages(ctx: SectionContext, index: number): ChatMessage
 	const section = outline.sections[index];
 	const parts: string[] = [];
 	parts.push(`# Paper: ${outline.title}`, '', outline.summary, '', '## All sections', '');
-	const labels = sectionLabels(outline);
-	outline.sections.forEach((s, i) => parts.push(`${i + 1}. ${s.title} [${labels[i]}]${i === index ? '   <- write this one' : ''}`));
-	parts.push('', 'TheoremDesk labels the sections as shown in brackets; refer to another section only with Section~\\ref{<its label>}.');
+	const labels = sectionLabels(outline, ctx.authorSections);
+	outline.sections.forEach((s, i) => parts.push(`${i + 1}. ${s.title} [${labels[i] || 'no label; refer by title in prose'}]${i === index ? '   <- write this one' : ''}`));
+	parts.push('', 'TheoremDesk labels new sections as shown in brackets and keeps author sections\' existing labels. Refer to a labelled section only with Section~\\ref{<its label>}; refer to an unlabelled author section by its title in prose.');
 	parts.push('', `## The section to write: ${index + 1}. ${section.title}`, '', `Purpose: ${section.purpose}`, '', 'Points, in order:', ...section.points.map((p) => `- ${p}`));
 	if (section.subsections.length) {
 		parts.push('', `Subsections: ${section.subsections.join('; ')}`);
@@ -145,7 +147,7 @@ export function sectionMessages(ctx: SectionContext, index: number): ChatMessage
 
 	if (outline.results.length) {
 		parts.push('', '## Results of the paper, with how each is supported', '', ...outline.results.map(resultLine));
-		const earlier = [...ctx.written].filter(([i]) => i < index).map(([, t]) => t).join('\n');
+		const earlier = [...ctx.written].filter(([i]) => i < index || (i !== index && ctx.authorSections?.has(i))).map(([, t]) => t).join('\n');
 		const stated = (r: OutlineResult) => earlier.includes(`\\label{${r.label}}`);
 		const here = outline.results.filter((r) => r.materials.some((m) => section.uses.includes(m)));
 		const framing = isFraming(outline, index);
@@ -650,14 +652,15 @@ export function checkSection(tex: string, ctx: SectionContext, index: number): S
 	return { tex: e.tex, changes: [...a.changes, ...twice.changes, ...b.changes, ...c.changes, ...r.changes, ...d.changes, ...e.changes, ...missingResults(e.tex, ctx, index)], problem: latexProblem(e.tex) };
 }
 
-/** Each section's label, sec:<slug>, unique in the paper. */
-export function sectionLabels(outline: Outline): string[] {
-	const seen = new Set<string>();
+/** New section labels are unique; author headings keep their actual label (or none). */
+export function sectionLabels(outline: Outline, authorSections?: ReadonlyMap<number, string>): string[] {
+	const actual = new Map([...authorSections ?? []].map(([i, tex]) => [i, /\\section\*?(?:\[[^\]]*\])?\{(?:[^{}]|\{[^{}]*\})*\}\s*\\label\{([^}]+)\}/.exec(maskComments(tex))?.[1] ?? '']));
+	const seen = new Set([...actual.values()].filter(Boolean));
 	return outline.sections.map((s, i) => {
+		if (actual.has(i)) { return actual.get(i)!; }
 		let label = `sec:${sectionSlug(s.title) || i + 1}`;
-		if (seen.has(label)) {
-			label = `${label}-${i + 1}`;
-		}
+		let suffix = i + 1;
+		while (seen.has(label)) { label = `sec:${sectionSlug(s.title) || i + 1}-${suffix++}`; }
 		seen.add(label);
 		return label;
 	});
@@ -672,7 +675,7 @@ const titleWords = (s: string) => new Set(s.toLowerCase().replace(/^sec:/, '').s
  * title it names, or is flagged.
  */
 export function sectionRefs(tex: string, ctx: SectionContext, index: number): SectionCheck {
-	const labels = sectionLabels(ctx.outline);
+	const labels = sectionLabels(ctx.outline, ctx.authorSections);
 	const changes: string[] = [];
 	let renamed: string | undefined;
 	let out = tex.replace(/(\\section\*?\{(?:[^{}]|\{[^{}]*\})*\})(?:[ \t]*\n?[ \t]*\\label\{([^}]*)\})?/, (_m, head: string, given?: string) => {
@@ -697,7 +700,7 @@ export function sectionRefs(tex: string, ctx: SectionContext, index: number): Se
 		const scores = titles.map((t) => [...words].filter((w) => t.has(w)).length);
 		const best = Math.max(0, ...scores);
 		const at = scores.indexOf(best);
-		if (best > 0 && scores.lastIndexOf(best) === at && at !== index) {
+		if (best > 0 && scores.lastIndexOf(best) === at && at !== index && labels[at]) {
 			mapped.push(`${label} → ${labels[at]}`);
 			return `\\${cmd}{${labels[at]}}`;
 		}
@@ -722,7 +725,7 @@ export function sectionRefs(tex: string, ctx: SectionContext, index: number): Se
 
 /** A result an earlier section already labelled keeps that label; the restatement here gets a different one. */
 function restatedResults(tex: string, ctx: SectionContext, index: number): SectionCheck {
-	const earlier = [...ctx.written].filter(([i]) => i < index).map(([, t]) => t).join('\n');
+	const earlier = [...ctx.written].filter(([i]) => i < index || (i !== index && ctx.authorSections?.has(i))).map(([, t]) => t).join('\n');
 	const again = ctx.outline.results.filter((r) => earlier.includes(`\\label{${r.label}}`) && tex.includes(`\\label{${r.label}}`)).map((r) => r.label);
 	let out = tex;
 	for (const label of again) {
@@ -774,6 +777,10 @@ const chatOptions = (signal?: AbortSignal, maxTokens = 3500) => ({ temperature: 
 /** Write one section, check it, and retry once with the problem if its LaTeX doesn't balance. */
 export async function writeSection(model: JsonModel, ctx: SectionContext, index: number, signal?: AbortSignal): Promise<WrittenSection> {
 	const title = ctx.outline.sections[index].title;
+	const author = ctx.authorSections?.get(index);
+	if (author !== undefined) {
+		return { index, title, tex: author, changes: ['Kept the existing author section unchanged. Review any missing outline points yourself.'], problem: latexProblem(author) };
+	}
 	const messages = sectionMessages(ctx, index);
 	// The introduction and conclusion are shorter; a cap also stops a runaway answer sooner.
 	const max = isFraming(ctx.outline, index) ? 2000 : 3500;
@@ -852,7 +859,7 @@ export async function fixSection(model: JsonModel, ctx: SectionContext, index: n
 /** A short abstract from the outline's summary and the sections' openings: plain text, no citations. */
 export async function writeAbstract(model: JsonModel, ctx: SectionContext, signal?: AbortSignal): Promise<SectionCheck> {
 	const o = ctx.outline;
-	const openings = [...ctx.written.entries()].sort((a, b) => a[0] - b[0]).map(([i, tex]) => `### ${o.sections[i].title}\n${sectionOpening(tex, 500)}`);
+	const openings = [...ctx.written.entries()].sort((a, b) => a[0] - b[0]).map(([i, tex]) => `### ${o.sections[i]?.title ?? 'Preserved author section'}\n${sectionOpening(tex, 500)}`);
 	const messages: ChatMessage[] = [
 			{ role: 'system', content: 'You write the abstract of a mathematics or physics paper: one paragraph of 4 to 6 sentences saying what is studied, how, and the main results, each described as it is supported (proven in Lean, computed, numerical or conjectured). Say that something is proven or formalised in Lean only if its support is "proven in Lean". Say that a result is proven only if its support is proven in Lean, argued in the text or from the literature: a computed result is derived or computed, a numerical one is found or checked numerically, and a conjecture is conjectured. Use only facts and numbers from what you are given. No citations, no \\begin{abstract}, no headings. Inline maths in $...$ is fine. Answer with the paragraph only.' },
 			{ role: 'user', content: `Title: ${o.title}\n\nSummary: ${o.summary}\n\nResults:\n${o.results.map(resultLine).join('\n')}\n\nThe sections:\n\n${openings.join('\n\n')}` },
@@ -976,7 +983,7 @@ export interface Assembled {
  * \bibliographystyle, \bibliography or \end{document} is replaced by the
  * sections; the rest (the bibliography) is kept.
  */
-export function assembleManuscript(main: string, sections: { index: number; tex: string }[], abstract?: string): Assembled {
+export function assembleManuscript(main: string, sections: { index: number; tex: string }[], abstract?: string, protectedSections: ReadonlySet<number> = new Set()): Assembled {
 	const notes: string[] = [];
 	const src = main.replace(/\r\n/g, '\n');
 	const masked = maskComments(src);
@@ -1018,6 +1025,7 @@ export function assembleManuscript(main: string, sections: { index: number; tex:
 	const ordered = [...sections]
 		.sort((a, b) => a.index - b.index)
 		.map((s) => {
+			if (protectedSections.has(s.index)) { return s; }
 			const p = plainRefs(preamble, s.tex);
 			refsChanged ||= p.changed;
 			return { ...s, tex: p.body };
@@ -1090,7 +1098,7 @@ export async function compileAndFix(
 	const sections = [...written].sort((a, b) => a.index - b.index);
 	const attempts = new Map<number, number>();
 	for (;;) {
-		const assembled = assembleManuscript(main, sections, abstract);
+		const assembled = assembleManuscript(main, sections, abstract, new Set(ctx.authorSections?.keys()));
 		options.onProgress?.('compiling the manuscript');
 		let report: string;
 		try {
@@ -1104,7 +1112,7 @@ export async function compileAndFix(
 		const error = firstLatexError(report, options.fileName);
 		const at = error && sectionAtLine(assembled.spans, error.line);
 		const tries = at ? attempts.get(at.index) ?? 0 : 2;
-		if (!error || !at || tries >= 2) {
+		if (!error || !at || tries >= 2 || ctx.authorSections?.has(at.index)) {
 			return { assembled, written: sections, compiled: false, report };
 		}
 		attempts.set(at.index, tries + 1);

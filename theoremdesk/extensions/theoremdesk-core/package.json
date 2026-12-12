@@ -273,6 +273,12 @@
 				"title": "Draft the Paper: Write the Sections",
 				"category": "TheoremDesk",
 				"icon": "$(edit)"
+			},
+			{
+				"command": "theoremdesk.draft.review",
+				"title": "Draft the Paper: Review and Revise",
+				"category": "TheoremDesk",
+				"icon": "$(checklist)"
 			}
 		],
 		"viewsContainers": {

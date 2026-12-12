@@ -14,6 +14,7 @@ import { finishWizard, StartupWizard } from './wizardView';
 import { DraftCommands } from './draftCommands';
 import { registerProposedContent } from './editReview';
 import { LocalAiService } from './localAiService';
+import { JsonModel } from './wizard';
 import { VerificationView } from './verify';
 
 const WALKTHROUGH_ID = 'gettingStarted';
@@ -152,6 +153,7 @@ export function activate(context: vscode.ExtensionContext): { testing: object } 
 		vscode.commands.registerCommand('theoremdesk.draft.literature', () => draft.literature()),
 		vscode.commands.registerCommand('theoremdesk.draft.figures', () => draft.figures()),
 		vscode.commands.registerCommand('theoremdesk.draft.sections', () => draft.sections()),
+		vscode.commands.registerCommand('theoremdesk.draft.review', () => draft.review()),
 	);
 	// A project the wizard just created: show it, fill the library, offer the agent's first task.
 	void finishWizard(context, lib, agent);
@@ -173,6 +175,7 @@ export function activate(context: vscode.ExtensionContext): { testing: object } 
 	if (context.extensionMode === vscode.ExtensionMode.Test) {
 		return {
 			testing: {
+				draft: (model?: JsonModel, approve?: (question: string, diffOpen: boolean) => string | undefined | Promise<string | undefined>) => draft.setTesting(model, approve),
 				answerApprovals: (answer: (question: string, diffOpen: boolean) => string | undefined) => agent.setTestApprover(answer),
 				chat: () => agent.chatForTests(),
 				wizard: (message: Parameters<typeof StartupWizard.testMessage>[0]) => StartupWizard.testMessage(message),

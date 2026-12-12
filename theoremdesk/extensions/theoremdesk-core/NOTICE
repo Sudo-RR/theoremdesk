@@ -34,6 +34,15 @@ run with TheoremDesk's Python after the author approves them, with the
 script checked instead of the image, and places each figure in its section
 itself.
 
+The review-and-revise loop follows the content-refinement agent's
+overall-first score comparison and three-round limit. TheoremDesk requires
+a strictly positive net gain in the quality sub-scores on an overall tie,
+rather than accepting unchanged scores. Revisions use exact text edits;
+existing author sections, document setup, labels, figures and generated
+inputs are protected. TheoremDesk's existing compiler supplies formatting
+warnings instead of page images and a vision model. Completed rounds can
+resume, and the author applies the kept draft through an undoable diff.
+
 Changes from the original: rewritten in TypeScript inside TheoremDesk; the
 inputs (idea.md, experimental_log.md) replaced by materials gathered from
 the project (research brief, notes, Lean results with their proof status,

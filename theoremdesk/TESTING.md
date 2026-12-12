@@ -8,15 +8,17 @@ Last updated: 12 December 2026.
 
 | Suite | Last result | Code it ran on | Notes |
 |---|---|---|---|
-| Unit tests | **172 / 172 pass** | the B1 fix | TypeScript compilation also passed |
+| Unit tests | **189 / 189 pass** | phase 4 working tree | TypeScript compilation also passed |
 | Offline test, Windows | **54 / 54 pass** | the B1 fix (run W10) | Built extension refreshed and compiled module hashes matched before the run |
 | Offline test, Linux (WSL) | **54 / 54 pass** | `2fdec06` (run L5) | The figure check now passes on Linux |
 | In-app test | **10 / 10 pass** | before phase 3's last changes | Only checks that the draft commands are registered; **not run since** |
+| In-app phase 4 | **9 / 9 pass** | phase 4 working tree | Deterministic model replies, real bundled LaTeX, diff/apply/undo, declined/stale proposals, author-abstract guard and B4 preservation |
+| Local phase 4 smoke | **Passed, 3 rounds** | phase 4 working tree | Qwen3.5-9B on Intel Vulkan; two candidates kept, third rejected; 13 min 5 s |
 | Live full draft (local model) | Run 7 compiled first time, with both manuscript figures in their own sections | `2fdec06` | One undefined section reference (B8, fixed since; not yet confirmed live) |
 
-**Committed:** everything, including phase 5 (`2fdec06`), and the B2, B8, B9 and B10 fixes.
+**Committed:** phase 5 (`2fdec06`), the B2, B8, B9 and B10 fixes, and B1 (`996fa8a`).
 
-**Working tree:** the B1 abstract proof-wording fix, tests and documentation; not committed.
+**Phase 4:** review and revise, conservative author-section preservation (B4), tests and documentation are implemented; validation is recorded below.
 
 ## 2. The test suites
 
@@ -31,6 +33,7 @@ They run in seconds, with no model and no network: `npm test`, or `node --test t
 | `draft.test.js` | 7 | materials and outline (Draft the Paper, phase 1) |
 | `draftLiterature.test.js` | 7 | the literature review (phase 2) |
 | `draftSections.test.js` | 21 | the section prompt, extraction, the citation, number, proof, Lean, LaTeX, section-label and missing/restated-result checks; the rewrites; the abstract (including mixed evidence and rewrite acceptance); assembly; compile-and-fix (phase 3) |
+| `draftRefinement.test.js` | 17 | review schema and score comparisons, exact edit anchors, evidence/structure/author guards, compile and warning vetoes, three-round limit, cancellation, resume, context limits, preserved sections and their actual labels; a deliberately failed in-app check must fail the harness |
 | `draftFigures.test.js` | 6 | the manuscript's figures and their notebooks, matching and placement, the script prompt, its checks, save redirection, captions (phase 5) |
 | `generator.test.js` | 5 | project templates |
 | `kernels.test.js` | 6 | Lean kernel checks |
@@ -72,12 +75,24 @@ A Node script in the session scratchpad, `live_sections.js`, runs every Draft th
 
 It writes the draft, its PDF and the timings. A run takes 17–25 minutes on the development laptop (Core Ultra 7 155U, Qwen3.5-9B on an Intel GPU through Vulkan, about 5 tokens/s).
 
+### 2.5 Phase 4: review and revise
+
+- Unit tests: `draftRefinement.test.js`, included in the full unit suite.
+- In-app integration: run the existing `--extensionTestsPath` harness with `TD_APP_TEST_MODE=refinement`, an empty scratch workspace and a fresh `--user-data-dir`; `TD_APP_TEST_OUT` names the result JSON. This mode uses deterministic model replies and the real bundled compiler/editor. It checks acceptance, reference resolution, diff/apply/undo, decline, a concurrent edit, author-owned abstract protection and B4 preservation. It does not test model quality.
+- Local-model smoke: `node theoremdesk/tests/refinement_local.js theoremdesk/extensions/theoremdesk-core/out VSCode-win32-x64/resources`. This uses a small synthetic harmonic-oscillator manuscript, the bundled Qwen model and the existing compile tool; progress and the temporary result directory are printed. A valid run may reject all revisions. The model, compiler and guarded acceptance path are real; this is not a full-paper quality assessment.
+
+The full 54-check offline suite and Linux tests have not been rerun for phase 4. Larger manuscripts, journal templates and cloud/plan models still need phase-4 coverage; use of the owner's plans still needs approval.
+
 ## 3. Results log
 
 Newest first. "Found" is what the run turned up; "Fixed" says where the fix went.
 
 | Run | Date | On | Result | Found | Fixed |
 |---|---|---|---|---|---|
+| Local review 2 | 12 Dec | final phase 4 review/compile logic | **Passed smoke**, 785 s | Real Qwen3.5-9B on Intel Vulkan, synthetic harmonic-oscillator draft. Three rounds: two candidates compiled and improved the quality sub-scores with overall unchanged at 5.5; the third did not improve scores and was rejected. Kept clarity 7→9, soundness 8→9, presentation 8→9; protected author text retained and final draft compiled. No avoidable first-pass reference warning or false contradiction about absent Lean proof in the baseline review. This validates the local control flow, not independent scientific quality. Later author-heading/EOL integration changes were verified by unit/in-app tests rather than rerunning inference. | — |
+| Local review 1 | 12 Dec | phase 4, before final prompt/compiler fixes | **Passed smoke**, 377 s | Real Qwen3.5-9B on Intel Vulkan: baseline review, an exact-edit candidate, real LaTeX compile and re-review. Scores did not improve, so the original draft was retained. The reviewer falsely treated two statements about absent Lean formalisation as conflicting; the prompt now explicitly recognises computed/argued/cited evidence and compatible statements of no Lean proof. One-pass compilation without a bibliography produced an avoidable label warning; the existing compile tool now runs a second LaTeX pass there too. | Prompt clarified; compiler fixed; final verification recorded separately. |
+| In-app phase 4 | 12 Dec | phase 4 working tree | **9 / 9** | Activated the development extension in temporary app profiles. Deterministic model replies drove the real review command and bundled LaTeX. Verified scoring/acceptance, reference resolution without a bibliography, an actual diff before apply, Ctrl+Z restoring the source, declining a proposal, the author-owned abstract guard, refusing to overwrite a concurrent author edit, and Write the Sections retaining the author's paragraph, abstract and generated input. Initial launch arguments were split by PowerShell, so that run did not enter test mode; corrected the arguments and ran the harness successfully (8/8), then added the abstract check and reran (9/9). No cloud plan or desktop control used. | B4 |
+| Unit phase 4 | 12 Dec | phase 4 working tree | **189 / 189**, TypeScript compiled | 17 new focused tests cover the review/revision loop and conservative author ownership, including references to preserved headings with custom labels or no label. A deliberately failed in-app check rejects the test run, rather than silently exiting successfully. | — |
 | Offline W10 (Windows) | 12 Dec | the B1 fix | **54 / 54** | Startup's unchanged-bundle scan took about 13 minutes; a separate native Python scan checked 60,839 entries in 40 s and found no changes. The original harness was left unchanged and passed. Local-model outline 375 s, figure 249 s, section 333 s; section compiled. Conjectured energy conservation was changed from a theorem/proof to a conjecture/heuristic argument. One figure reference remained missing and was noted; the figure script's 179.9 was flagged for author review (B6). No abstract is generated by this suite. | B1 unit coverage and broader offline regression pass; live abstract remains untested. |
 | Unit B1 | 12 Dec | the B1 fix | **172 / 172**, TypeScript compiled | Proof wording for computed/conjectured results, mixed evidence, honest negations, a failed rewrite, and combined Lean/proof rewrite acceptance checked with fake models. The abstract caller still consumes `tex` and `changes`; no caller changes needed. | B1 |
 | Offline W9 (Windows) | 2 Dec | the B10 fix | **54 / 54** | The figure script's first version failed and its one fix worked (599 s for the step; it saved with `plt.savefig('OUT')`, a string, which the redirect handles). The section first claimed a Lean proof and referred to neither figure; the one rewrite referred to both and was kept, and the Lean claim stays flagged. The conjecture was converted, and its proof became a heuristic argument. Every result's label was defined once. | — |
@@ -120,14 +135,15 @@ Newest first. "Found" is what the run turned up; "Fixed" says where the fix went
 | # | What | Effect | Plan |
 |---|---|---|---|
 | B3 | Honest Lean wording can still be flagged when the negation is more than 80 characters before the claim. | A false flag for the author to clear | Acceptable: flagging is the safe side |
-| B4 | The drafted sections replace the manuscript's whole body. The template's generated text inputs (`\generated{...}`) aren't kept, though the sections restate their content from the materials. | The author's hand-written prose outside figures is replaced; it's shown as a diff, and undoable | Phase 4 (review and revise) could keep the author's paragraphs |
 | B5 | Rewrites add about 2 minutes per section with the local model. | Drafts take 17–25 min | Fine; faster with Claude or ChatGPT |
 | B7 | The conclusion can come out very short (3 lines in live 6, 5 in live 7). | A thin ending | Look at the conclusion's prompt and token cap |
 | B6 | The figure-script number check is heuristic. | Some false flags, and some invented constants can slip through | Keep the approval step; the author reads the script |
 
 B2 (figures not referred to in the text) was fixed in `2fdec06`: a section that never refers to its own figure is sent back once. Live 7 and offline L5 confirmed it.
 
-B1 (unsupported proof wording in the abstract) is fixed in the working tree. The prompt distinguishes proven, argued and cited results from computed, numerical and conjectured results. Unsupported proof claims trigger one combined rewrite with Lean claims; a retry is kept only when neither claim count increases and at least one decreases. Remaining claims are flagged. Mixed-evidence outlines use result-label and statement words to identify the subject conservatively, rather than letting one supported result license every claim. This is a wording heuristic, not semantic proof verification; paraphrases and negation scope can still cause false flags or missed claims. Unit tests use fake models; the offline suite exercises the wider drafting pipeline but does not write an abstract, so live abstract wording has not been confirmed.
+B1 (unsupported proof wording in the abstract) is fixed in `996fa8a`. The prompt distinguishes proven, argued and cited results from computed, numerical and conjectured results. Unsupported proof claims trigger one combined rewrite with Lean claims; a retry is kept only when neither claim count increases and at least one decreases. Remaining claims are flagged. Mixed-evidence outlines use result-label and statement words to identify the subject conservatively, rather than letting one supported result license every claim. This is a wording heuristic, not semantic proof verification; paraphrases and negation scope can still cause false flags or missed claims. Unit tests use fake models; the offline suite exercises the wider drafting pipeline but does not write an abstract, so live abstract wording has not been confirmed.
+
+B4 is fixed conservatively in the phase 4 working tree: existing author sections and a nonempty abstract are retained, including generated text inputs. Unmatched author sections are kept too. A generated section manually edited since the last applied draft becomes author-owned as a whole. Missing/corrupt ownership metadata treats all existing sections as author text. Automatic compile fixes skip author-owned sections; the author fixes errors there. Revision candidates cannot remove or alter the protected text. This preserves prose rather than blending rewritten versions into it, so missing outline points in an existing section may still need author work. The in-app phase 4 harness confirmed preservation with the real editor/compiler.
 
 B8 (guessed section labels) was fixed after `5f9bb6b`: every section heading gets a `sec:<slug>` label, the prompt lists the labels, and a reference to a section label that doesn't exist is pointed at the section whose title it names, or flagged. Run on live 7's sections, it changed `sec:period_verification` to `sec:period-verification`. Not yet confirmed in a live run's PDF.
 
