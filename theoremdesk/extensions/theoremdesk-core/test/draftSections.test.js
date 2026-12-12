@@ -328,6 +328,55 @@ test('the abstract: plain text, no citations, numbers checked', async () => {
 	assert.match(c.tex, /% TheoremDesk: no result is proven in Lean/);
 });
 
+test('the abstract: "proven" only where a result is proven, argued or cited', async () => {
+	const R = outline.results;
+	// Computed and conjectured results: no proof claims.
+	assert.deepEqual(S.unsupportedProofs('We prove that the period is an elliptic integral.', R), ['We prove that the period is an elliptic integral.']);
+	assert.equal(S.unsupportedProofs('The period is proven to be exact. It is computed symbolically.', R).length, 1);
+	// Honest wording is not a claim.
+	for (const ok of ['Energy conservation is not proven.', 'A proof remains open.', 'Energy conservation remains to be proven.', 'We compute the period symbolically.', 'Its proof is left open.', 'This is a proof of concept.']) {
+		assert.deepEqual(S.unsupportedProofs(ok, R), [], ok);
+	}
+	// With an argued result, "prove" is fine, except for a conjecture.
+	const argued = [{ ...R[0], evidence: 'argued' }, R[1]];
+	assert.deepEqual(S.unsupportedProofs('We prove that the period is exact.', argued), []);
+	assert.equal(S.unsupportedProofs('We prove the conjecture that energy is conserved.', argued).length, 1);
+	assert.deepEqual(S.unsupportedProofs('We prove the period formula; the conjecture on energy remains open.', argued), []);
+	assert.equal(S.unsupportedProofs('We prove that energy is conserved.', argued).length, 1);
+	const mixed = [R[0], { ...R[1], evidence: 'argued' }];
+	assert.equal(S.unsupportedProofs('We prove the period formula.', mixed).length, 1);
+	assert.deepEqual(S.unsupportedProofs('We prove that energy is conserved.', mixed), []);
+	assert.equal(S.unsupportedProofs('We prove our results.', mixed).length, 1);
+	// The abstract is sent back once, and kept only if better.
+	const model = fakeModel(['We prove that the period is an elliptic integral.', 'We derive the period symbolically as an elliptic integral.']);
+	const a = await S.writeAbstract(model, ctx());
+	assert.equal(model.calls.length, 2);
+	assert.match(model.calls[1].at(-1).content, /It says something is proven, but no result of this paper is: "We prove that the period/);
+	assert.equal(a.tex, 'We derive the period symbolically as an elliptic integral.');
+	assert.match(a.changes[0], /Rewrote the abstract once: it said something is proven, but/);
+	// Still claimed after the rewrite: flagged.
+	const stubborn = fakeModel(['We prove it.', 'We rigorously prove it.']);
+	const b = await S.writeAbstract(stubborn, ctx());
+	assert.match(b.tex, /% TheoremDesk: says something is proven that the results don't support/);
+	assert.ok(b.changes.some((c) => /Flagged\./.test(c)));
+	// The prompt says it.
+	assert.match(model.calls[0][0].content, /a computed result is derived or computed/);
+});
+
+test('abstract rewrites must improve a claim count without worsening another', async () => {
+	const tradeoff = fakeModel(['We prove the period formula.', 'The period is verified in Lean.']);
+	const a = await S.writeAbstract(tradeoff, ctx());
+	assert.equal(tradeoff.calls.length, 2);
+	assert.match(a.tex, /^We prove the period formula\./);
+	assert.ok(!a.changes.some((c) => /Rewrote/.test(c)));
+	const improvement = fakeModel(['We prove the period formula in Lean.', 'We prove the period formula.']);
+	const b = await S.writeAbstract(improvement, ctx());
+	assert.equal(improvement.calls.length, 2);
+	assert.match(b.tex, /^We prove the period formula\./);
+	assert.ok(b.changes.some((c) => /Rewrote/.test(c)));
+	assert.match(b.tex, /check the wording/);
+});
+
 test('writing a section: a false Lean claim is sent back once', async () => {
 	const model = fakeModel(['```latex\n\\section{Introduction}\nThis is formally verified in Lean.\n```', '```latex\n\\section{Introduction}\nWe compute the period.\n```']);
 	const w = await S.writeSection(model, ctx(), 0);

@@ -245,6 +245,40 @@ export function claimsLean(line: string): boolean {
 	return false;
 }
 
+const PROOF_CLAIM = /\b(?:prove[sdn]?|proving|proofs?)\b/gi;
+
+/** The support that lets a paper say it proves something: a proof in Lean, in the text, or in the literature. */
+const PROOF_SUPPORT: Evidence[] = ['proven_in_lean', 'argued', 'cited'];
+
+/**
+ * Sentences that say something is proven (not negated, not "remains to be
+ * proven") when the results don't support it: no result of the paper is
+ * proven in Lean, argued or cited, or its subject matches an unsupported
+ * result. In mixed outlines an unidentified subject is flagged too.
+ */
+export function unsupportedProofs(text: string, results: OutlineResult[]): string[] {
+	const canProve = results.some((r) => PROOF_SUPPORT.includes(r.evidence));
+	// Match the subject conservatively in mixed-evidence outlines. A proof of
+	// one result must not license calling every other result proven.
+	const words = (s: string) => s.toLowerCase().match(/[a-z]{4,}/g)?.filter((w) => !/^(that|this|with|from|there|which|result|theorem|lemma|proposition|corollary|conjecture|computed|numerical|proven|proof|argued|cited)$/.test(w)) ?? [];
+	const out: string[] = [];
+	for (const sentence of stripComments(text).split(/(?<=[.!?;])\s+/)) {
+		const claims = [...sentence.matchAll(PROOF_CLAIM)].some((m) => {
+			const at = m.index ?? 0;
+			const after = sentence.slice(at + m[0].length);
+			return !LEAN_NEGATED.test(sentence.slice(0, at)) && !/^[^.;]{0,40}\b(remains? open|left open|future work|is planned|in progress|of concept)\b/i.test(after) && !/^\s*(?:is|are)\s+(?:not|left|missing|lacking|open)\b/i.test(after);
+		});
+		const subject = new Set(words(sentence));
+		const mentioned = results.filter((r) => words(`${r.label} ${r.statement}`).some((w) => subject.has(w)));
+		const unsupported = mentioned.some((r) => !PROOF_SUPPORT.includes(r.evidence));
+		const ambiguous = results.some((r) => !PROOF_SUPPORT.includes(r.evidence)) && !mentioned.length;
+		if (claims && (!canProve || unsupported || ambiguous)) {
+			out.push(sentence.trim());
+		}
+	}
+	return out;
+}
+
 /**
  * Remove citation keys that aren't in the bibliography's citation map; a
  * \cite left with no keys goes. A result's label cited by mistake becomes
@@ -820,22 +854,35 @@ export async function writeAbstract(model: JsonModel, ctx: SectionContext, signa
 	const o = ctx.outline;
 	const openings = [...ctx.written.entries()].sort((a, b) => a[0] - b[0]).map(([i, tex]) => `### ${o.sections[i].title}\n${sectionOpening(tex, 500)}`);
 	const messages: ChatMessage[] = [
-			{ role: 'system', content: 'You write the abstract of a mathematics or physics paper: one paragraph of 4 to 6 sentences saying what is studied, how, and the main results, each described as it is supported (proven in Lean, computed, numerical or conjectured). Say that something is proven or formalised in Lean only if its support is "proven in Lean". Use only facts and numbers from what you are given. No citations, no \\begin{abstract}, no headings. Inline maths in $...$ is fine. Answer with the paragraph only.' },
+			{ role: 'system', content: 'You write the abstract of a mathematics or physics paper: one paragraph of 4 to 6 sentences saying what is studied, how, and the main results, each described as it is supported (proven in Lean, computed, numerical or conjectured). Say that something is proven or formalised in Lean only if its support is "proven in Lean". Say that a result is proven only if its support is proven in Lean, argued in the text or from the literature: a computed result is derived or computed, a numerical one is found or checked numerically, and a conjecture is conjectured. Use only facts and numbers from what you are given. No citations, no \\begin{abstract}, no headings. Inline maths in $...$ is fine. Answer with the paragraph only.' },
 			{ role: 'user', content: `Title: ${o.title}\n\nSummary: ${o.summary}\n\nResults:\n${o.results.map(resultLine).join('\n')}\n\nThe sections:\n\n${openings.join('\n\n')}` },
 	];
 	const options = { temperature: 0.3, thinking: false, maxTokens: 600, signal };
 	const noLean = !o.results.some((r) => r.evidence === 'proven_in_lean');
+	const leanClaims = (t: string) => (noLean && claimsLean(t) ? 1 : 0);
+	const proofClaims = (t: string) => unsupportedProofs(t, o.results).length;
 	let reply = await model.chat(messages, options);
-	let rewritten = false;
-	// The abstract is what's read first: a false Lean claim there is asked for again, not just flagged.
-	if (noLean && claimsLean(reply.content)) {
+	let rewritten: string[] = [];
+	// The abstract is what's read first: a false Lean or proof claim there is asked for again, not just flagged.
+	const lean = leanClaims(reply.content);
+	const proofs = proofClaims(reply.content);
+	if (lean || proofs) {
+		const asks: string[] = [];
+		if (lean) {
+			asks.push('No result of this paper is proven in Lean, so the abstract must not say that anything is formalised, verified or proven in Lean or the Lean theorem prover.');
+		}
+		if (proofs) {
+			asks.push(`It says something is proven, but ${o.results.some((r) => PROOF_SUPPORT.includes(r.evidence)) ? 'that result is not' : 'no result of this paper is'}: ${unsupportedProofs(reply.content, o.results).map((s) => `"${s}"`).join(' ')} Say "computed", "derived symbolically", "found numerically" or "conjectured" as each result's support says, and say "prove" only of a result proven in Lean, argued in the text or from the literature.`);
+		}
 		const retry = await model.chat(
-			[...messages, { role: 'assistant', content: reply.content }, { role: 'user', content: 'No result of this paper is proven in Lean, so the abstract must not say that anything is formalised, verified or proven in Lean or the Lean theorem prover. Describe each result as it is supported. Write the abstract again; answer with the paragraph only.' }],
+			[...messages, { role: 'assistant', content: reply.content }, { role: 'user', content: `${asks.join(' ')} Describe each result as it is supported. Write the abstract again; answer with the paragraph only.` }],
 			options,
 		);
-		if (!claimsLean(retry.content)) {
+		const leanAgain = leanClaims(retry.content);
+		const proofsAgain = proofClaims(retry.content);
+		if (leanAgain <= lean && proofsAgain <= proofs && (leanAgain < lean || proofsAgain < proofs)) {
 			reply = retry;
-			rewritten = true;
+			rewritten = [lean ? 'proven or formalised in Lean' : '', proofs ? 'proven' : ''].filter(Boolean);
 		}
 	}
 	let text = reply.content.replace(/```(?:latex|tex)?/g, '').replace(/\\(begin|end)\{abstract\}/g, '').replace(/^\s*(\*\*|#+\s*)?abstract:?(\*\*)?:?\s*/i, '').trim();
@@ -843,11 +890,16 @@ export async function writeAbstract(model: JsonModel, ctx: SectionContext, signa
 	text = escapeTextUnderscores(cites.tex.replace(/\n\s*\n/g, ' '));
 	const known = numbersIn([o.summary, ...o.results.map((r) => r.statement), ...ctx.materials.items.filter((m) => m.kind !== 'paper').map((m) => m.text)].join('\n'));
 	const numbers = checkNumbers(text, known);
-	const changes = [...(rewritten ? ['Rewrote the abstract once: it said something is proven or formalised in Lean, but no result is.'] : []), ...(cites.changes.length ? ['Removed citations from the abstract.'] : []), ...numbers.changes];
+	const changes = [...(rewritten.length ? [`Rewrote the abstract once: it said something is ${rewritten.join(', and ')}, but the results don't support that.`] : []), ...(cites.changes.length ? ['Removed citations from the abstract.'] : []), ...numbers.changes];
 	let tex = numbers.tex;
 	if (noLean && claimsLean(tex)) {
 		tex = `${tex} % TheoremDesk: no result is proven in Lean; check this claim`;
 		changes.push('The abstract says something is proven or verified in Lean, but no result in the outline is: flagged.');
+	}
+	const unsupported = unsupportedProofs(tex, o.results);
+	if (unsupported.length && !(noLean && claimsLean(tex))) {
+		tex = `${tex} % TheoremDesk: says something is proven that the results don't support; check the wording`;
+		changes.push(`The abstract says something is proven that the results don't support: ${unsupported.map((s) => `"${s}"`).join(' ')} Flagged.`);
 	}
 	return { tex, changes };
 }

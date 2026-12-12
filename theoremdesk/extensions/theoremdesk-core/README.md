@@ -80,6 +80,8 @@ Available now:
 
 Next phases: a review-and-revise loop that keeps a revision only if it scores better, and a Draft panel showing the stages.
 
+The abstract is checked for unsupported proof wording as well as false Lean claims. Computed, numerical and conjectured results must retain that status. A claim triggers at most one rewrite, kept only if one claim count improves and neither gets worse; remaining claims are flagged in the checks. This wording check is heuristic, so the author still needs to review the abstract.
+
 **Models.** Drafting works with TheoremDesk Local (Qwen3.5-9B): the outline takes a few minutes on a laptop. But writing a paper takes hours on a laptop, and a small model's prose and arguments are noticeably weaker. So when the local model is selected, TheoremDesk strongly recommends connecting Claude or ChatGPT first (`theoremdesk.draft.model`):
 
 | Choice | How | Notes |
