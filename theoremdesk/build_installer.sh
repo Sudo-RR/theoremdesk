@@ -18,6 +18,10 @@ set -euo pipefail
 
 cd "$( dirname "${BASH_SOURCE[0]}" )/.."
 TARGETS="${1:-both}"
+case "${TARGETS}" in
+  user|system|both) ;;
+  *) echo 'usage: build_installer.sh [user|system|both]' >&2; exit 2 ;;
+esac
 . theoremdesk/env.sh
 [[ -f theoremdesk/build.env ]] && . theoremdesk/build.env
 VERSION="${RELEASE_VERSION:-dev}"
@@ -34,7 +38,9 @@ for target in user system; do
   [[ "${TARGETS}" == "both" || "${TARGETS}" == "${target}" ]] || continue
   echo "TheoremDesk: building the ${target} installer"
   npm run gulp "vscode-win32-x64-${target}-setup"
-  name="${APP_NAME}$( [[ "${target}" == "user" ]] && echo User )Setup-x64-${VERSION}.exe"
+  prefix="${APP_NAME}"
+  if [[ "${target}" == "user" ]]; then prefix="${prefix}User"; fi
+  name="${prefix}Setup-x64-${VERSION}.exe"
   mv ".build/win32-x64/${target}-setup/VSCodeSetup.exe" "../assets/${name}"
   echo "TheoremDesk: assets/${name} ($( du -h "../assets/${name}" | cut -f1 ))"
 done
@@ -43,14 +49,7 @@ cd ..
 # The offline pack: the pinned model files, their checksums, a note.
 PACK=assets/TheoremDesk-AI
 mkdir -p "${PACK}"
-for key in chat-model embedding-model; do
-  file="$( node -e 'const m=require("./theoremdesk/tools/tools.json")["win32-x64"][process.argv[1]]; console.log(m.file)' "${key}" )"
-  sha="$( node -e 'const m=require("./theoremdesk/tools/tools.json")["win32-x64"][process.argv[1]]; console.log(m.sha256)' "${key}" )"
-  src="theoremdesk/.cache/tools/${file}"
-  [[ -f "${src}" ]] || { echo "TheoremDesk: ${src} missing; run bundle_tools.sh first" >&2; exit 1; }
-  [[ -f "${PACK}/${file}" ]] && cmp -s <( stat -c %s "${src}" ) <( stat -c %s "${PACK}/${file}" ) || cp "${src}" "${PACK}/${file}"
-  echo "${sha}  ${file}"
-done > "${PACK}/SHA256SUMS"
+node theoremdesk/installer/prepare_model_pack.js theoremdesk/tools/tools.json win32-x64 theoremdesk/.cache/tools "${PACK}"
 cat > "${PACK}/README.txt" << 'EOF'
 TheoremDesk local AI models, for installing without internet.
 

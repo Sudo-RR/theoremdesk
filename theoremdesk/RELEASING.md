@@ -1,0 +1,72 @@
+# Release preparation
+
+The current local Windows previews are in the ignored `assets/` directory:
+
+| Artifact | Bytes | SHA-256 |
+|---|---:|---|
+| `TheoremDeskUserSetup-x64-1.143.17939.exe` | 1,036,472,870 | `5d4d51fafd3a31c5b7c8d94d37cc6007a321b785f3a35f2928c9d5f8ed1764ab` |
+| `TheoremDeskSetup-x64-1.143.17939.exe` | 1,036,472,445 | `ab41b970824346c7a57d3ef56f321e7d8e1c28b63c379a8a45cd37b63d5d8519` |
+
+Both include the extension built at `77fb2e3`. Both are unsigned. Compilation,
+checksums and the split model pack have been checked; these new installers
+have not been installed or exercised interactively. The earlier per-user
+installation test is recorded separately in `TESTING.md`.
+
+## Rebuilding Windows previews
+
+After a complete app build, run in Git Bash:
+
+```bash
+bash theoremdesk/build_installer.sh both
+```
+
+The `user` and `system` arguments build one target. Building does not install
+either package. The offline pack stays in `assets/TheoremDesk-AI` alongside
+the installers. Its preparation verifies each source and destination against
+the pinned size and SHA-256 in `tools/tools.json`; changed files are copied
+through a temporary file and verified before replacing an old destination.
+An invalid source fails before changing an existing pack.
+
+To recheck or repair only that pack:
+
+```bash
+node theoremdesk/installer/prepare_model_pack.js \
+  theoremdesk/tools/tools.json win32-x64 \
+  theoremdesk/.cache/tools assets/TheoremDesk-AI
+```
+
+The release regression tests use tiny fixtures and no compiler installation:
+
+```bash
+node --test theoremdesk/tests/*.test.js
+```
+
+## Requirements for a public release
+
+Windows signing needs the owner's signing certificate or service configuration.
+Apple signing and notarization need an Apple Developer identity, credentials,
+and a macOS build runner. No signing secrets were configured in this repository
+when checked. Signing changes each artifact's hash; regenerate checksums after
+signing. Never label a successfully compiled package as signed or installed.
+
+The Windows MSI needs WiX and its packaging-specific model split. WiX is not
+installed on the current machine. Do not run the upstream MSI builder as-is:
+its product identifiers and branding still belong to VSCodium.
+
+The existing WSL fixture contains only `resources`, not a complete Linux
+desktop app. It validates offline toolchains, but cannot be packaged into a
+working `.deb`, `.rpm` or AppImage. Build a complete branded Linux app first.
+The macOS toolchain manifest is also incomplete: verified platform-specific
+assets and hashes must be added before a bundled macOS app can be built and
+tested. Models must remain a separate, checksum-pinned pack on every platform.
+
+Updates stay disabled by `env.sh` and `merge_product.js`. A production update
+feed needs a hosting destination and tested platform/version mappings to
+signed, published artifacts, including the separate model-pack behavior.
+Do not restore the inherited VSCodium feed. The inherited release workflows
+remain archived; the active CI checks source, tests and packaging orchestration.
+
+Actual all-users installation and interactive setup testing require the owner's
+authorization to install software. Public release publication and production
+feed activation are separate from the standing permission to commit and push
+source changes.

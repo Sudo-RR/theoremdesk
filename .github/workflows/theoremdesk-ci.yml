@@ -52,6 +52,8 @@ jobs:
         run: npm run compile
       - name: Run unit tests
         run: node --test --test-reporter=spec test/*.test.js
+      - name: Test release packaging orchestration and offline model packs
+        run: node --test ../../tests/*.test.js
       - name: Set up Python for the read-only bundle audit tests
         uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:

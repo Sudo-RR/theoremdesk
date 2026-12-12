@@ -76,7 +76,7 @@ Windows (`win32-x64`) and Linux (`linux-x64`) are pinned and tested. macOS needs
 - the bundled Python and its packages work, and a project `.venv` reuses them with `requirements.txt` satisfied;
 - both template notebooks run, and the template manuscript compiles with `pdflatex` and `bibtex` with every reference resolved.
 
-It passes 17/17 on Windows and on Linux (WSL Ubuntu 24.04). **`build.sh` runs it after bundling and fails the build if any check fails**, so a broken toolchain can't ship.
+The current Windows run passes 54/54 checks; the last completed Linux (WSL) run also passes 54/54. See `TESTING.md` for the tested revisions and coverage limits. **`build.sh` runs it after bundling and fails the build if any check fails**, so a broken toolchain can't ship.
 
 ## Windows installers
 
@@ -146,7 +146,7 @@ To upgrade one, change its `version` in `extensions.json` and rebuild. Built-in 
 
 - **File-type icons.** The Windows and macOS icons for file types (`.py`, `.json`, ...) are still VSCodium's; the app icon and everything shown inside the app are TheoremDesk's.
 - **Installers.** Windows `.exe` installers are built (above). The Windows `.msi`, macOS `.dmg` and Linux `.deb`/`.rpm`/AppImage/snap have not been: `prepare.sh` rebrands their metadata, but `build/windows/msi/vscodium.wxs`, `build/linux/` and `stores/` still use VSCodium's names, and they will need the same split for the AI models.
-- **CI.** The workflows in `.github/workflows` are still VSCodium's. Leave GitHub Actions disabled on this repo until they export the values from `env.sh`.
+- **CI.** TheoremDesk's extension and bundle-audit checks run on Linux, Windows and macOS. Inherited VSCodium release workflows are archived in `.github/upstream-workflows`; release builds are not automated yet.
 - **Updates.** Off (`DISABLE_UPDATE=yes`) until there's a TheoremDesk release feed.
 - **Rust CLI.** Off (`SHOULD_BUILD_CLI=no`); `build_cli.sh` points it at VSCodium's endpoints.
 - **Insider builds.** Not branded; `prepare.sh` skips them.
