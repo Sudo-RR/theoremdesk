@@ -29,6 +29,7 @@ for name in libnss3.so libnssutil3.so libsmime3.so libsoftokn3.so libfreebl3.so 
   libraries+=(--library "$library")
 done
 node "$td/installer/elf_payload.js" "$app" > "$output/elf-payload.list"
+grep -Fxq "$app/theoremdesk" < <(tr '\0' '\n' < "$output/elf-payload.list") || { echo 'Main executable is not Linux x64 ELF' >&2; exit 2; }
 dependencies=()
 while IFS= read -r -d '' elf; do dependencies+=(--deploy-deps-only "$elf"); done < "$output/elf-payload.list"
 test "${#dependencies[@]}" -gt 0

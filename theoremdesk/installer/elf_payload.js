@@ -15,7 +15,9 @@ function elfPayload(root) {
    const header = Buffer.alloc(20), fd = fs.openSync(resolved, 'r'); let length;
    try { length = fs.readSync(fd, header, 0, header.length, 0); } finally { fs.closeSync(fd); }
    if (length < 20 || !header.subarray(0, 4).equals(Buffer.from([0x7f, 0x45, 0x4c, 0x46]))) continue;
-   if (header[4] !== 2 || header[5] !== 1 || header.readUInt16LE(18) !== 62) throw Error('Unexpected ELF architecture: ' + file);
+   // Extensions such as Jupyter ship optional prebuilds for several targets.
+   // Keep those assets intact, but never feed foreign binaries to host patchelf.
+   if (header[4] !== 2 || header[5] !== 1 || header.readUInt16LE(18) !== 62) continue;
    if ([2, 3].includes(header.readUInt16LE(16))) result.push(file);
   }
  }
