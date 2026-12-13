@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { prepareMsi, UPGRADE_CODE } = require('../installer/prepare_msi');
+const { verifyMsiPayload } = require('../installer/verify_msi_payload');
 function fixture(t) {
  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'td-msi-'));
  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -33,4 +34,16 @@ test('MSI rejects incompatible versions and output inside its input payload', t 
  const { app, output } = fixture(t);
  for (const v of ['1.2.3-preview', '256.1.1', '1.256.1', '1.1.65536']) assert.throws(() => prepareMsi(app, output, v), /version/i);
  assert.throws(() => prepareMsi(app, path.join(app, 'generated')), /outside/);
+});
+test('extracted MSI verification rejects altered libraries and unexpected files', t => {
+ const { root, app, output } = fixture(t); prepareMsi(app, output);
+ const extracted = path.join(root, 'extracted'); fs.cpSync(app, extracted, { recursive: true });
+ for (const name of ['resources/tools/python/__pycache__', 'resources/tools/ai/models', 'resources/app/app.js.map']) fs.rmSync(path.join(extracted, name), { recursive: true });
+ for (const name of ['prepare_model_pack.js','tools-manifest.json','install_ai_pack.js']) fs.copyFileSync(path.join(output, 'support', name), path.join(extracted, 'resources/tools', name));
+ fs.copyFileSync(path.join(output, 'Install-AI.ps1'), path.join(extracted, 'Install-AI.ps1'));
+ assert.equal(verifyMsiPayload(app, output, extracted).files, 9);
+ fs.writeFileSync(path.join(extracted, 'resources/tools/lean/Init.olean'), 'altered library');
+ assert.throws(() => verifyMsiPayload(app, output, extracted), /mismatch/);
+ fs.writeFileSync(path.join(extracted, 'unexpected.txt'), 'extra');
+ assert.throws(() => verifyMsiPayload(app, output, extracted), /count differs/);
 });
