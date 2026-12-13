@@ -7,6 +7,8 @@ function elfPayload(root) {
  function walk(directory) {
   for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
    const file = path.join(directory, entry.name);
+   // Optional musl prebuilds cannot run in this glibc-targeted package.
+   if (/(?:^|[/.\\_-])musl(?:[/.\\_-]|$)/.test(file.slice(root.length))) continue;
    if (entry.isDirectory()) { walk(file); continue; }
    if (!entry.isFile() && !entry.isSymbolicLink()) continue;
    const resolved = fs.realpathSync(file);

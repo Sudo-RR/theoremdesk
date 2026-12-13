@@ -6,6 +6,26 @@ on:
         type: choice
         required: true
         options: [appimage, snap]
+      source_run_id:
+        description: Native build or transfer run containing the validated DEB
+        type: string
+        default: '49122032791'
+        required: true
+      source_artifact:
+        description: Artifact containing the native DEB
+        type: string
+        default: theoremdesk-linux-local-validation-49118806979
+        required: true
+      source_sha256:
+        description: Expected DEB SHA-256 from its validated build receipt
+        type: string
+        default: ff0db7db3737b8269d9b04391c292cc64093e6f048280d910260bf72ba174835
+        required: true
+      version:
+        description: Three-field native application version
+        type: string
+        default: '1.143.17939'
+        required: true
 permissions:
   contents: read
   actions: read
@@ -13,6 +33,9 @@ jobs:
   package:
     runs-on: ${{ inputs.format == 'snap' && 'ubuntu-24.04' || 'ubuntu-22.04' }}
     timeout-minutes: 90
+    env:
+      TD_SOURCE_SHA256: ${{ inputs.source_sha256 }}
+      TD_PACKAGE_VERSION: ${{ inputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -27,28 +50,35 @@ jobs:
           audio=libasound2; gtk=libgtk-3-0
           if [[ "${{ inputs.format }}" == snap ]]; then audio=libasound2t64; gtk=libgtk-3-0t64; fi
           sudo apt-get install -y patchelf file desktop-file-utils squashfs-tools "$gtk" libnss3 libsecret-1-0 "$audio" libgbm1 libxss1 libxkbfile1 libgomp1 xvfb git
+          if [[ "${{ inputs.format }}" == appimage ]]; then sudo apt-get install -y libwebkit2gtk-4.1-0; fi
       - name: Prepare Snapcraft only on the disposable Ubuntu 24.04 runner
         if: inputs.format == 'snap'
         run: sudo snap install snapcraft --classic --channel=8.x/stable
       - name: Retrieve the already validated native Debian payload
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
-          name: theoremdesk-linux-local-validation-49118806979
+          name: ${{ inputs.source_artifact }}
           path: ${{ runner.temp }}/native-source
-          run-id: 49122032791
+          run-id: ${{ inputs.source_run_id }}
           github-token: ${{ github.token }}
       - name: Verify and stage the native application without weights
         run: |
-          deb="$RUNNER_TEMP/native-source/theoremdesk_1.143.17939_amd64.deb"
-          echo "ff0db7db3737b8269d9b04391c292cc64093e6f048280d910260bf72ba174835  $deb" | sha256sum --check
+          [[ "$TD_SOURCE_SHA256" =~ ^[a-f0-9]{64}$ ]]
+          [[ "$TD_PACKAGE_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          mapfile -t packages < <(find "$RUNNER_TEMP/native-source" -type f -name '*.deb')
+          test "${#packages[@]}" = 1
+          deb="${packages[0]}"
+          echo "$TD_SOURCE_SHA256  $deb" | sha256sum --check
           test "$(dpkg-deb -f "$deb" Package)" = theoremdesk
+          test "$(dpkg-deb -f "$deb" Architecture)" = amd64
+          test "$(dpkg-deb -f "$deb" Version)" = "$TD_PACKAGE_VERSION"
           dpkg-deb -x "$deb" "$RUNNER_TEMP/payload"
           mv "$RUNNER_TEMP/payload/usr/share/theoremdesk" "$RUNNER_TEMP/AppDir"
           test -z "$(find "$RUNNER_TEMP/AppDir" -iname '*.gguf' -print -quit)"
           node theoremdesk/installer/prepare_native.js "$RUNNER_TEMP/AppDir/resources" linux-x64 "$RUNNER_TEMP/AppDir"
       - name: Build the AppImage with pinned tools and runtime
         if: inputs.format == 'appimage'
-        run: bash theoremdesk/installer/build_appimage.sh "$RUNNER_TEMP/AppDir" "$RUNNER_TEMP/output" "1.143.17939-preview-${GITHUB_SHA:0:7}"
+        run: bash theoremdesk/installer/build_appimage.sh "$RUNNER_TEMP/AppDir" "$RUNNER_TEMP/output" "$TD_PACKAGE_VERSION-preview-${GITHUB_SHA:0:7}"
       - name: Check actual read-only AppImage tools and editor workflow
         if: inputs.format == 'appimage'
         env:
@@ -79,7 +109,7 @@ jobs:
           printf '%s\n' 'Read-only AppImage first launch, 17 editor checks and actual runtime model-pack rejection passed. No model inference or publication.' > "$RUNNER_TEMP/output/VALIDATION.txt"
       - name: Build the classic snap preview with separate models
         if: inputs.format == 'snap'
-        run: bash theoremdesk/installer/build_snap.sh "$RUNNER_TEMP/AppDir" "$RUNNER_TEMP/output" "1.143.17939-preview-${GITHUB_SHA:0:7}"
+        run: bash theoremdesk/installer/build_snap.sh "$RUNNER_TEMP/AppDir" "$RUNNER_TEMP/output" "$TD_PACKAGE_VERSION-preview-${GITHUB_SHA:0:7}"
       - name: Install and validate the actual snap, then remove it
         if: inputs.format == 'snap'
         env:

@@ -31,5 +31,6 @@ test('dependency scan includes nested ELF libraries and excludes relocatable com
  fs.writeFileSync(path.join(root, 'script'), '#!/bin/sh\n');
  const arm = Buffer.alloc(20); Buffer.from([0x7f, 0x45, 0x4c, 0x46, 2, 1]).copy(arm); arm.writeUInt16LE(3, 16); arm.writeUInt16LE(183, 18);
  fs.writeFileSync(path.join(nested, 'optional-arm-prebuild.node'), arm);
+ const musl = Buffer.from(arm); musl.writeUInt16LE(62, 18); fs.writeFileSync(path.join(nested, 'optional.musl.node'), musl);
  assert.deepEqual(elfPayload(root).map(p => path.basename(p)), ['extension.so', 'tool']);
 });
