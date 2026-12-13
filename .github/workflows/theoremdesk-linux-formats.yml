@@ -99,6 +99,8 @@ jobs:
           trap 'sudo umount "$mountpoint"' EXIT
           if touch "$mountpoint/readonly-must-fail" 2>/dev/null; then echo 'AppImage is writable' >&2; exit 1; fi
           resources="$mountpoint/resources"
+          # Qualify the unmodified Lean SDK and patched AI loader without weights.
+          LD_LIBRARY_PATH="$mountpoint/usr/lib" timeout 10m bash theoremdesk/tests/check_packaged_runtime.sh "$mountpoint"
           node theoremdesk/tests/first_launch.js "$resources/app/extensions/theoremdesk.theoremdesk-core/out" "$resources" "$RUNNER_TEMP/appimage-tool-data"
           TD_APP_TEST_BINARY="$mountpoint/AppRun" timeout 10m bash theoremdesk/tests/run_app.sh "$mountpoint" workflow
           node -e 'const r=require(process.argv[1]);if(r.stage!=="finished"||r.steps.length<17||r.steps.some(s=>!s.ok))throw Error("AppImage editor workflow failed")' "$TD_APP_TEST_OUT"
@@ -140,8 +142,9 @@ jobs:
           grep -q 'preserve account models and research' "$HOME/.local/share/theoremdesk/models/preview-uninstall-sentinel.txt"
           printf '%s\n' 'Installed read-only classic snap first launch, 17 editor checks, model-pack rejection and uninstall/user-data preservation passed. No model inference or publication.' > "$RUNNER_TEMP/output/VALIDATION.txt"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: always()
         with:
-          name: theoremdesk-${{ inputs.format }}-${{ github.sha }}
+          name: theoremdesk-${{ inputs.format }}-${{ github.sha }}-${{ job.status }}
           path: |
             ${{ runner.temp }}/output/*.AppImage
             ${{ runner.temp }}/output/*.snap
@@ -149,4 +152,4 @@ jobs:
             ${{ runner.temp }}/output/*.json
             ${{ runner.temp }}/output/VALIDATION.txt
           retention-days: 3
-          if-no-files-found: error
+          if-no-files-found: warn

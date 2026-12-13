@@ -33,13 +33,8 @@ grep -Fxq "$app/theoremdesk" < <(tr '\0' '\n' < "$output/elf-payload.list") || {
 dependencies=()
 while IFS= read -r -d '' elf; do dependencies+=(--deploy-deps-only "$elf"); done < "$output/elf-payload.list"
 test "${#dependencies[@]}" -gt 0
-# Lean plugins resolve Lake through the toolchain loader's library path rather
-# than a standalone plugin's RPATH. Supply this context only to deployment;
-# never put its glibc compiler sysroot on a process's runtime library path.
+# The official Lean toolchain retains its own loader paths and compiler sysroot.
 lookup="$app/resources/tools/python/lib:$app/resources/tools/ai/llama"
-for lean in "$app"/resources/tools/lean/toolchains/*; do
-  lookup="$lookup:$lean/lib/lean:$lean/lib/lean-beam:$lean/lib"
-done
 LD_LIBRARY_PATH="$lookup${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" "$output/build-tools/linuxdeploy" --appdir "$app" "${dependencies[@]}" "${libraries[@]}"
 # Keep our launcher: do not use linuxdeploy's generated entry point.
 node "$td/installer/prepare_appimage.js" "$app" "$version"

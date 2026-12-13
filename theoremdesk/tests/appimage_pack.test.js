@@ -33,5 +33,6 @@ test('dependency scan includes nested ELF libraries and excludes relocatable com
  fs.writeFileSync(path.join(nested, 'optional-arm-prebuild.node'), arm);
  const musl = Buffer.from(arm); musl.writeUInt16LE(62, 18); fs.writeFileSync(path.join(nested, 'optional.musl.node'), musl);
  const sysroot = path.join(root, 'resources/tools/lean/toolchains/pinned/lib/glibc'); fs.mkdirSync(sysroot, { recursive: true }); fs.writeFileSync(path.join(sysroot, 'libc.so'), musl);
+ const leanBin = path.join(root, 'resources/tools/lean/toolchains/pinned/bin'); fs.mkdirSync(leanBin); fs.writeFileSync(path.join(leanBin, 'lean'), musl);
  assert.deepEqual(elfPayload(root).map(p => path.basename(p)), ['extension.so', 'tool']);
 });
