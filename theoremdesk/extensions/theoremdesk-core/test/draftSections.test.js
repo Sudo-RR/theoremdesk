@@ -128,6 +128,12 @@ test('proofs: no proof of a conjecture, no Lean claims without a Lean proof', ()
 	assert.ok(S.claimsLean('This work formalizes both systems within the Lean theorem prover and verifies their dynamics.'));
 	assert.ok(S.claimsLean('verifying their dynamics through symbolic computation within the Lean theorem prover'));
 	assert.ok(!S.claimsLean('We use Lean notation for clarity.'));
+	assert.ok(!S.claimsLean('The results are derived from supplied data without formalization in Lean or additional verification.'));
+	assert.ok(!S.claimsLean('There is no formalization in Lean.'));
+	assert.ok(!S.claimsLean('No general theorem has been established, nor has the relationship been proven in Lean.'));
+	assert.ok(S.claimsLean('The relationship was neither assumed nor computed. The theorem is proven in Lean.'));
+	assert.ok(S.claimsLean('We proceed without formalization in Lean. The main theorem is verified in Lean.'));
+	assert.ok(S.claimsLean('No data were supplied. The theorem is formally verified in Lean.'));
 	// What the local model wrote in a live conclusion: honest, with the negation further back.
 	assert.ok(!S.claimsLean("This property has not yet been established within the Lean theorem prover. Future work will focus on completing this formal proof to fully verify the conservation law within the Lean environment."));
 	// An honest sentence doesn't hide a claim later in the same line.

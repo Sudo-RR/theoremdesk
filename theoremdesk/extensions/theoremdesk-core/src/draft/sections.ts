@@ -247,7 +247,9 @@ const stripComments = (tex: string) => tex.replace(/(^|[^\\])%.*$/gm, '$1');
 const maskComments = (tex: string) => tex.replace(/(^|[^\\])(%.*)$/gm, (_w, a: string, c: string) => a + ' '.repeat(c.length));
 
 const LEAN_CLAIM = /formally verified|machine[- ]checked|formali[sz](?:e|es|ed|ing|ation)\b[^.;]{0,60}\bLean\b|\b(?:verified|proven|proved|checked) (?:in|with|by) Lean\b|\bin Lean 4\b|\bLean (?:theorem prover|proof assistant)\b[^.;]{0,40}\b(?:verif|prov|formali[sz])|\b(?:verif\w*|prov(?:en|ed|es|e|ing)|formali[sz]\w*)\b[^.;]{0,60}\b(?:in|within|with|using|by) (?:the )?Lean\b/i;
-const LEAN_NEGATED = /\b(not|n't|never|yet to be|remains? to be|to be|future|would|could|will|planned|incomplete|unproven|sorry)\b[^.;]{0,80}$/i;
+const LEAN_NEGATED = /\b(not|n't|never|nor|yet to be|remains? to be|to be|future|would|could|will|planned|incomplete|unproven|sorry)\b[^.;]{0,80}$/i;
+// A direct absence qualifier belongs to this claim, not a later sentence.
+const LEAN_ABSENT = /\b(?:without|no)(?:\s+(?:a|any|the|formal|rigorous))*\s*$/i;
 
 /** Whether a line claims a Lean proof (honest wording such as "not yet proven in Lean" is not a claim). */
 export function claimsLean(line: string): boolean {
@@ -256,7 +258,7 @@ export function claimsLean(line: string): boolean {
 	for (const m of code.matchAll(new RegExp(LEAN_CLAIM.source, 'gi'))) {
 		const at = m.index ?? 0;
 		const after = code.slice(at + m[0].length);
-		if (!LEAN_NEGATED.test(code.slice(0, at)) && !/^[^.;]{0,40}\b(future work|is planned|remains open|left open|in progress)\b/i.test(after)) {
+		if (!LEAN_NEGATED.test(code.slice(0, at)) && !LEAN_ABSENT.test(code.slice(0, at)) && !/^[^.;]{0,40}\b(future work|is planned|remains open|left open|in progress)\b/i.test(after)) {
 			return true;
 		}
 	}

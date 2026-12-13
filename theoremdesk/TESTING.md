@@ -2,7 +2,7 @@
 
 What TheoremDesk's tests cover, what each run found, what was fixed, what is still broken, and what hasn't been tested yet. Add a line to the log after every test run that matters, including the failures.
 
-Last updated: 12 December 2026.
+Last updated: 13 December 2026.
 
 ## 1. Where things stand
 
@@ -21,6 +21,7 @@ Last updated: 12 December 2026.
 | Release packaging tests | **4 / 4 pass** | Release preparation | Real orchestration with a fake compiler, both installer targets; same-size model corruption replaced, bad source rejected, unsafe filenames rejected |
 | Windows preview installers | **Both compiled** | Built extension at `77fb2e3` | User: 1,036,472,870 bytes; all-users: 1,036,472,445 bytes. Unsigned; current installers not installed. Offline model pack hashes verified. All-users compilation succeeded but finalization failed under `set -e`; fixed and recovered without rebuilding. |
 | Local conclusion | **Passed**, 193 words, 78 s | B7 fix | Three paragraphs on first attempt; compiled with one small overfull box (1.56 pt) |
+| Local complete small manuscript | **Compiled with new figure and abstract** | Lean-negation fix | Three generated sections, supplied four-point series, no notebooks. Resumed saved outputs after harness failures; final abstract/compile continuation 79 s, no Lean review flag or abstract changes. Five conservative proof-discussion flags remain. Not a clean one-shot run or a full research-paper quality assessment. |
 | Local phase 4 smoke | **Passed, 3 rounds** | phase 4 working tree | Qwen3.5-9B on Intel Vulkan; two candidates kept, third rejected; 13 min 5 s |
 | Live full draft (local model) | Run 7 compiled first time, with both manuscript figures in their own sections | `2fdec06` | One undefined section reference (B8, fixed since; not yet confirmed live) |
 
@@ -44,7 +45,8 @@ They run in seconds, with no model and no network: `npm test`, or `node --test t
 | `draftLiterature.test.js` | 7 | the literature review (phase 2) |
 | `draftSections.test.js` | 23 | the section prompt, extraction, the citation, number, proof, Lean, LaTeX, section-label and missing/restated-result checks; the rewrites; the abstract (including mixed evidence and rewrite acceptance); conclusion size and safe rewrite; assembly; compile-and-fix (phase 3) |
 | `draftRefinement.test.js` | 17 | review schema and score comparisons, exact edit anchors, evidence/structure/author guards, compile and warning vetoes, three-round limit, cancellation, resume, context limits, preserved sections and their actual labels; a deliberately failed in-app check must fail the harness |
-| `draftStatus.test.js` | 7 | panel prerequisites, native manifest/icon contracts, corrupt artifacts, matching section headers, changed outlines, stale/applied review checkpoints and containment of manuscript paths |
+| `draftStatus.test.js` | 8 | panel prerequisites, native manifest/icon contracts, corrupt artifacts, matching section headers, changed outlines, stale/applied review checkpoints, partial rewrites despite an old proposal, and containment of manuscript paths |
+| `draftWorkflow.test.js` | 3 | opening scripts before explicit execution approval, nonmodal editing follow-up, cancellation and declined execution |
 | `draftFigures.test.js` | 6 | the manuscript's figures and their notebooks, matching and placement, the script prompt, its checks, save redirection, captions (phase 5) |
 | `generator.test.js` | 5 | project templates |
 | `kernels.test.js` | 6 | Lean kernel checks |
@@ -184,7 +186,15 @@ Checked with the bundled Python on nine kinds of script:
 
 W8's script wasn't kept, so which of these cases it hit is unknown. The offline test now keeps the last figure script and its output (`td-draft-figure-last.py` in the temp folder). W9 passed.
 
-## 5. Not tested yet: what proper coverage still needs
+## 5. Coverage checklist
+
+Updated 13 December: the 15/15 app workflow now covers figure approval, unsaved script edits, repair/decline, handoff, full sections, apply/undo, interruption/resume, Rewrite All, revtex/Elsevier, no-notebook projects and author figure-star/subfigures/Latin Unicode captions. The checklist below predates those checks. The older general wizard/agent test and saved-chat restore still need a fresh run against the installed app. Both installer tests are now authorised and in progress. Paid-plan tests are excluded by the owner's local-only choice; ML and the parked milestones stay out of scope.
+
+The complete local smoke first failed its blanket proof-warning assertion even though the manuscript compiled: the heuristic flags honest discussion about absent proofs too. Its fixture also lacked an abstract placeholder. After correcting those test assumptions, live abstracts exposed two genuine false-positive Lean warnings: "without formalization in Lean" and "nor has the relationship been proven in Lean". The narrow qualifier fix is covered alongside positive claims in later sentences; all 206 unit tests pass. The final resumed smoke retains five proof-review flags, records no Lean flag, and compiles the actual abstract with the saved sections and new figure. This is a small supplied-data example, not a broad paper-quality assessment.
+
+Run `tests/full_draft_local.js <extension out> <resources>` with Node. `TD_FULL_DRAFT_RESUME` may point only at this harness's temporary project to reuse its saved outputs.
+
+### Earlier checklist
 
 In rough order of importance:
 
