@@ -78,6 +78,26 @@ second-launch stability and all manuscript templates with dead proxies.
 It downloads no AI binaries or model weights and performs no model inference.
 This validates tools only; it neither produces nor publishes a desktop package.
 
+## Native preview builds
+
+The manually dispatched `TheoremDesk native preview` workflow builds a complete
+branded Linux x64 or Apple Silicon desktop app in an isolated hosted runner.
+It checks native tools, all manuscript templates and the editor workflow with
+synthetic replies. It never downloads model weights or performs model inference.
+Unsigned preview artifacts are retained for one day for local validation; they
+are not published releases. Native builds are still being validated.
+
+`TD_MODEL_LAYOUT=separate` makes `bundle_tools.sh` package the pinned AI runtime
+and model download metadata without weights. The default remains `bundled`,
+and the normal build's complete offline test remains required. Separate mode
+refuses an existing bundle containing GGUF files, preserving those files.
+
+The native preview includes `Install-AI.sh`. Run it with the adjacent
+checksum-pinned `TheoremDesk-AI` folder to install weights for the current
+account, using the app's runtime and the existing verified model-pack copier.
+It needs no system Node or network access. Model inference must be validated
+locally after importing the pack.
+
 Updates stay disabled by `env.sh` and `merge_product.js`. A production update
 feed needs a hosting destination and tested platform/version mappings to
 signed, published artifacts, including the separate model-pack behavior.

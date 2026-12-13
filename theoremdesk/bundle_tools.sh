@@ -30,6 +30,11 @@ shopt -s inherit_errexit
 TD_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
 RESOURCES="${1:?usage: bundle_tools.sh <app resources dir> <platform>}"
 PLATFORM="${2:?usage: bundle_tools.sh <app resources dir> <platform>}"
+MODEL_LAYOUT="${TD_MODEL_LAYOUT:-bundled}"
+case "${MODEL_LAYOUT}" in
+  bundled|separate) ;;
+  *) echo 'TheoremDesk: TD_MODEL_LAYOUT must be bundled or separate' >&2; exit 2 ;;
+esac
 MANIFEST="${TD_DIR}/tools/tools.json"
 CACHE="${TD_DIR}/.cache/tools"
 DEST="${RESOURCES}/tools"
@@ -201,13 +206,24 @@ fi
 
 # --- Local AI: llama.cpp and the models it runs -------------------------
 if want ai; then
+if [[ "${MODEL_LAYOUT}" == separate ]] && compgen -G "${DEST}/ai/models/*.gguf" > /dev/null; then
+  echo 'TheoremDesk: separate-model packaging needs a fresh bundle without GGUF weights' >&2
+  exit 2
+fi
 # llama-server answers OpenAI-style chat (with tool calls) and embeddings on
 # localhost. The Vulkan build uses any GPU (NVIDIA, AMD, Intel) and falls
 # back to its CPU backend when there's none. Models are copied, not
 # unpacked: GGUF files are loaded directly.
 LLAMA_ARCHIVE="$( fetch llama )"
-CHAT_MODEL="$( fetch chat-model )"
-EMBED_MODEL="$( fetch embedding-model )"
+if [[ "${MODEL_LAYOUT}" == bundled ]]; then
+  CHAT_MODEL="$( fetch chat-model )"
+  EMBED_MODEL="$( fetch embedding-model )"
+else
+  # Native preview packages use the same separate offline pack as Windows.
+  # Keep download metadata, without downloading weights or running inference.
+  CHAT_MODEL="$( field chat-model file )"
+  EMBED_MODEL="$( field embedding-model file )"
+fi
 echo "TheoremDesk: unpacking llama.cpp and copying the models"
 fresh "${DEST}/ai/llama"
 mkdir -p "${DEST}/ai/models"
@@ -235,6 +251,7 @@ if GOMP_URL="$( field libgomp url 2> /dev/null )" && [[ -n "${GOMP_URL}" ]]; the
   cp -P "${WORK}"/usr/lib/x86_64-linux-gnu/libgomp.so.1* "${DEST}/ai/llama/"
   rm -rf "${WORK}"
 fi
+if [[ "${MODEL_LAYOUT}" == bundled ]]; then
 for model in "${CHAT_MODEL}" "${EMBED_MODEL}"; do
   # Copy only if changed: these are gigabytes.
   target="${DEST}/ai/models/$( basename "${model}" )"
@@ -242,6 +259,7 @@ for model in "${CHAT_MODEL}" "${EMBED_MODEL}"; do
     cp "${model}" "${target}"
   fi
 done
+fi
 # Remove models no longer pinned.
 for old in "${DEST}"/ai/models/*.gguf; do
   case "$( basename "${old}" )" in

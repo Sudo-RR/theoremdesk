@@ -1,0 +1,127 @@
+name: TheoremDesk native preview
+
+on:
+  workflow_dispatch:
+    inputs:
+      platform:
+        type: choice
+        required: true
+        options: [linux-x64, darwin-arm64]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: theoremdesk-native-preview-${{ inputs.platform }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  preview:
+    runs-on: ${{ inputs.platform == 'darwin-arm64' && 'macos-latest' || 'ubuntu-22.04' }}
+    timeout-minutes: 120
+    env:
+      TD_NATIVE_PLATFORM: ${{ inputs.platform }}
+      RELEASE_VERSION: '1.143.17939'
+      BUILD_SOURCEVERSION: baa829e5b91be237f987f520195945f90b6657ac
+      MAX_OLD_SPACE_SIZE: '6144'
+      SHOULD_BUILD_CLI: 'no'
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: '.nvmrc'
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: '3.11'
+      - name: Prepare the isolated native runner
+        run: |
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            test "$(uname -m)" = arm64
+            brew list bash coreutils zstd jq >/dev/null 2>&1 || brew install bash coreutils zstd jq
+            echo "$(brew --prefix bash)/bin" >> "$GITHUB_PATH"
+            echo "$(brew --prefix coreutils)/libexec/gnubin" >> "$GITHUB_PATH"
+          else
+            # Only the disposable hosted runner's preinstalled SDKs, never an owner's machine.
+            test "$RUNNER_OS" = Linux
+            sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
+            sudo apt-get update -y
+            sudo apt-get install -y libkrb5-dev libx11-dev libxkbfile-dev libsecret-1-dev libgtk-3-dev libnss3 libasound2 libgbm1 libxss1 xvfb zstd jq rpm
+          fi
+      - name: Build the complete branded desktop app
+        run: bash theoremdesk/build.sh -t
+      - name: Bundle pinned tools with separate model weights
+        env:
+          TD_MODEL_LAYOUT: separate
+        run: |
+          app="$GITHUB_WORKSPACE/VSCode-$TD_NATIVE_PLATFORM"
+          if [[ "$TD_NATIVE_PLATFORM" == darwin-arm64 ]]; then
+            resources="$app/TheoremDesk.app/Contents/Resources"
+            # The generated source checkout is no longer needed on this runner.
+            node -e "const f=require('fs'),p=require('path');const r=f.realpathSync('vscode');if(r!==p.join(process.cwd(),'vscode'))throw Error('Unexpected checkout');f.rmSync(r,{recursive:true});"
+          else
+            resources="$app/resources"
+          fi
+          bash theoremdesk/bundle_tools.sh "$resources" "$TD_NATIVE_PLATFORM"
+          node theoremdesk/installer/prepare_native.js "$resources" "$TD_NATIVE_PLATFORM" "$app"
+          echo "TD_NATIVE_APP=$app" >> "$GITHUB_ENV"
+          echo "TD_NATIVE_RESOURCES=$resources" >> "$GITHUB_ENV"
+      - name: Check native tools and templates without downloads
+        env:
+          HTTP_PROXY: http://127.0.0.1:9
+          HTTPS_PROXY: http://127.0.0.1:9
+          ALL_PROXY: http://127.0.0.1:9
+          NO_PROXY: 127.0.0.1,localhost
+          PIP_NO_INDEX: '1'
+        run: |
+          node theoremdesk/tests/first_launch.js theoremdesk/extensions/theoremdesk-core/out "$TD_NATIVE_RESOURCES" "$RUNNER_TEMP/td-native-data"
+          texbin="$(dirname "$(find "$TD_NATIVE_RESOURCES/tools/tinytex/bin" -name pdflatex | head -1)")"
+          bash theoremdesk/test_templates.sh "$texbin" "$TD_NATIVE_RESOURCES/tools/python/bin/python3"
+          test -z "$(find "$TD_NATIVE_RESOURCES/tools/ai/models" -name '*.gguf' -print -quit)"
+      - name: Check the native editor workflow with synthetic replies
+        env:
+          TD_APP_TEST_MODE: workflow
+          TD_APP_TEST_OUT: ${{ runner.temp }}/td-native-workflow.json
+          XDG_DATA_HOME: ${{ runner.temp }}/td-native-user-data
+        run: |
+          testroot="$RUNNER_TEMP/td-native-app-test"
+          mkdir -p "$testroot/project" "$testroot/profile/User" "$testroot/extensions"
+          printf '%s\n' '{"latex-workshop.latex.autoBuild.run":"never","workbench.startupEditor":"none"}' > "$testroot/profile/User/settings.json"
+          if [[ "$TD_NATIVE_PLATFORM" == darwin-arm64 ]]; then binary="$TD_NATIVE_APP/TheoremDesk.app/Contents/MacOS/TheoremDesk"; else binary="$TD_NATIVE_APP/theoremdesk"; fi
+          args=(--user-data-dir "$testroot/profile" --extensions-dir "$testroot/extensions" --disable-workspace-trust --skip-welcome --skip-release-notes --disable-gpu "--extensionDevelopmentPath=$TD_NATIVE_RESOURCES/app/extensions/theoremdesk.theoremdesk-core" "--extensionTestsPath=$GITHUB_WORKSPACE/theoremdesk/tests/app/index.js" "$testroot/project")
+          if [[ "$RUNNER_OS" == Linux ]]; then timeout 10m xvfb-run -a "$binary" --no-sandbox "${args[@]}"; else timeout 10m "$binary" "${args[@]}"; fi
+          node - <<'NODE'
+          const fs = require('node:fs');
+          const result = JSON.parse(fs.readFileSync(process.env.TD_APP_TEST_OUT, 'utf8'));
+          if (result.stage !== 'finished' || result.steps.length < 17 || result.steps.some(s => !s.ok)) throw Error('Native workflow failed');
+          NODE
+      - name: Package unsigned previews
+        run: |
+          mkdir -p assets
+          label="1.143.17939-preview-${GITHUB_SHA:0:7}"
+          if [[ "$TD_NATIVE_PLATFORM" == darwin-arm64 ]]; then
+            hdiutil create -volname TheoremDesk -srcfolder "$TD_NATIVE_APP" -ov -format UDZO "assets/TheoremDesk-darwin-arm64-$label.dmg"
+          else
+            (cd vscode && npm run gulp vscode-linux-x64-prepare-deb && npm run gulp vscode-linux-x64-build-deb && npm run gulp vscode-linux-x64-prepare-rpm && npm run gulp vscode-linux-x64-build-rpm)
+            cp vscode/.build/linux/deb/*/deb/*.deb assets/
+            cp vscode/.build/linux/rpm/*/*.rpm assets/
+            for deb in assets/*.deb; do test "$(dpkg-deb -f "$deb" Package)" = theoremdesk; done
+            tar -czf "assets/TheoremDesk-linux-x64-$label.tar.gz" -C "$TD_NATIVE_APP" .
+          fi
+          node - <<'NODE'
+          const fs=require('node:fs'), crypto=require('node:crypto');
+          (async()=>{const lines=[]; for(const name of fs.readdirSync('assets').sort()){const hash=crypto.createHash('sha256');for await(const chunk of fs.createReadStream('assets/'+name)) hash.update(chunk);lines.push(hash.digest('hex')+'  '+name);} fs.writeFileSync('assets/SHA256SUMS',lines.join('\n')+'\n');})().catch(e=>{console.error(e);process.exitCode=1;});
+          NODE
+      - name: Retain unsigned previews for local validation
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: theoremdesk-${{ inputs.platform }}-${{ github.sha }}
+          path: |
+            assets/*
+            ${{ runner.temp }}/td-native-workflow.json
+          retention-days: 1
+          if-no-files-found: error
