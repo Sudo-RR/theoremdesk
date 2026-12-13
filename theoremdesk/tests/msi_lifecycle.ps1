@@ -9,6 +9,10 @@ foreach ($relative in 'TheoremDesk.exe','resources/tools/bundled.json','resource
  Set-Content -LiteralPath $target -Value 'MSI lifecycle fixture, no app execution'
 }
 $repo = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+$font = Get-ChildItem -LiteralPath "$env:WINDIR/Fonts" -Filter '*.ttf' -File | Select-Object -First 1
+if (!$font) { throw 'Hosted Windows fixture requires a real private application font' }
+New-Item -ItemType Directory -Path "$app/resources/fonts" -Force | Out-Null
+Copy-Item -LiteralPath $font.FullName -Destination "$app/resources/fonts/private.ttf"
 $installed = Join-Path $env:ProgramFiles ('TD MSI Fixture ' + [guid]::NewGuid().ToString('N'))
 $ownerData = Join-Path $env:LOCALAPPDATA 'TheoremDesk/msi-fixture-owner.txt'
 New-Item -ItemType Directory -Path (Split-Path -Parent $ownerData) -Force | Out-Null

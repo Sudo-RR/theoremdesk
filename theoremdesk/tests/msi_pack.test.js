@@ -9,7 +9,7 @@ function fixture(t) {
  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'td-msi-'));
  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
  const app = path.join(root, 'app & spaces');
- for (const file of ['TheoremDesk.exe', 'resources/tools/bundled.json', 'resources/app/extensions/theoremdesk.theoremdesk-core/out/tools.js', 'resources/tools/lean/Init.olean', 'resources/tools/python/a.py', 'resources/tools/python/__pycache__/a.pyc', 'resources/tools/ai/models/chat.gguf', 'resources/app/app.js.map']) {
+ for (const file of ['TheoremDesk.exe', 'resources/tools/bundled.json', 'resources/app/extensions/theoremdesk.theoremdesk-core/out/tools.js', 'resources/tools/lean/Init.olean', 'resources/tools/python/a.py', 'resources/fonts/private.ttf', 'resources/tools/python/__pycache__/a.pyc', 'resources/tools/ai/models/chat.gguf', 'resources/app/app.js.map']) {
   const target = path.join(app, file); fs.mkdirSync(path.dirname(target), { recursive: true }); fs.writeFileSync(target, file);
  }
  return { root, app, output: path.join(root, 'output') };
@@ -17,11 +17,13 @@ function fixture(t) {
 test('MSI owns its identifiers, preserves tool sources and excludes weights and runtime caches', t => {
  const { app, output } = fixture(t); const receipt = prepareMsi(app, output);
  const source = fs.readFileSync(path.join(output, 'TheoremDesk.wxs'), 'utf8');
- assert.equal(receipt.fileCount, 9);
+ assert.equal(receipt.fileCount, 10);
  assert.match(source, /app &amp; spaces/);
  assert.match(source, /Init\.olean/); assert.match(source, /a\.py"/);
  assert.doesNotMatch(source, /\.gguf|__pycache__|app\.js\.map|VSCodium|Copilot|965370CD/);
  assert.ok(source.includes(UPGRADE_CODE)); assert.match(source, /EmbedCab="no"/);
+ assert.match(source, /Name="private.ttf"[^>]*DefaultLanguage="0"/);
+ assert.doesNotMatch(source, /<Font\b/);
  assert.match(source, /RemoveFolderEx On="uninstall" Property="TD_INSTALL_PATH"/);
  assert.match(source, /Software\\TheoremDesk\\MSI/);
  assert.match(fs.readFileSync(path.join(output, 'support/install_ai_pack.js'), 'utf8'), /dataDirectory/);
@@ -41,7 +43,7 @@ test('extracted MSI verification rejects altered libraries and unexpected files'
  for (const name of ['resources/tools/python/__pycache__', 'resources/tools/ai/models', 'resources/app/app.js.map']) fs.rmSync(path.join(extracted, name), { recursive: true });
  for (const name of ['prepare_model_pack.js','tools-manifest.json','install_ai_pack.js']) fs.copyFileSync(path.join(output, 'support', name), path.join(extracted, 'resources/tools', name));
  fs.copyFileSync(path.join(output, 'Install-AI.ps1'), path.join(extracted, 'Install-AI.ps1'));
- assert.equal(verifyMsiPayload(app, output, extracted).files, 9);
+ assert.equal(verifyMsiPayload(app, output, extracted).files, 10);
  fs.writeFileSync(path.join(extracted, 'resources/tools/lean/Init.olean'), 'altered library');
  assert.throws(() => verifyMsiPayload(app, output, extracted), /mismatch/);
  fs.writeFileSync(path.join(extracted, 'unexpected.txt'), 'extra');

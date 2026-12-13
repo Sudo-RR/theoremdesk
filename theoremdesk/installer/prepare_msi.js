@@ -70,7 +70,10 @@ try {
   for (const file of tree.files) {
    const component = id('component/' + file.relative), fileId = id('file/' + file.relative); components.push(component);
    const shortcut = file.relative === 'TheoremDesk.exe' ? '<Shortcut Id="LaunchTheoremDesk" Directory="TheoremDeskMenu" Name="TheoremDesk" Advertise="yes" WorkingDirectory="APPLICATIONFOLDER" />' : '';
-   result += `<Component Id="${component}" Guid="${guid(file.relative)}" Win64="yes"><File Id="${fileId}" Name="${xml(file.name)}" Source="${xml(file.source)}" KeyPath="yes">${shortcut}</File></Component>\n`;
+   // Private app fonts are versioned by Windows but have no language resource.
+   // Mark their metadata neutral; do not register these fonts system-wide.
+   const language = /\.(ttf|otf|ttc)$/i.test(file.name) ? ' DefaultLanguage="0"' : '';
+   result += `<Component Id="${component}" Guid="${guid(file.relative)}" Win64="yes"><File Id="${fileId}" Name="${xml(file.name)}" Source="${xml(file.source)}" KeyPath="yes"${language}>${shortcut}</File></Component>\n`;
   }
   for (const [name, child] of tree.dirs) {
    const rel = relative + '/' + name;
