@@ -18,7 +18,12 @@ function prepareMsi(app, output, version = '1.143.17939') {
  const fields = version.split('.').map(Number);
  if (fields[0] > 255 || fields[1] > 255 || fields[2] > 65535) throw Error('MSI version exceeds Windows Installer limits');
  app = fs.realpathSync(app); output = path.resolve(output);
- if (output === app || output.startsWith(app + path.sep)) throw Error('Output must be outside the input app');
+ // macOS /var and /tmp, and Windows directory junctions, can alias a parent.
+ const missing = []; let parent = output;
+ while (!fs.existsSync(parent)) { missing.unshift(path.basename(parent)); parent = path.dirname(parent); }
+ output = path.join(fs.realpathSync(parent), ...missing);
+ const comparable = value => process.platform === 'win32' ? value.toLowerCase() : value;
+ if (comparable(output) === comparable(app) || comparable(output).startsWith(comparable(app + path.sep))) throw Error('Output must be outside the input app');
  for (const file of ['TheoremDesk.exe', 'resources/tools/bundled.json', 'resources/app/extensions/theoremdesk.theoremdesk-core/out/tools.js']) {
   if (!fs.statSync(path.join(app, file)).isFile()) throw Error('Incomplete TheoremDesk app: ' + file);
  }
@@ -64,7 +69,8 @@ try {
   let result = '';
   for (const file of tree.files) {
    const component = id('component/' + file.relative), fileId = id('file/' + file.relative); components.push(component);
-   result += `<Component Id="${component}" Guid="${guid(file.relative)}" Win64="yes"><File Id="${fileId}" Name="${xml(file.name)}" Source="${xml(file.source)}" KeyPath="yes" /></Component>\n`;
+   const shortcut = file.relative === 'TheoremDesk.exe' ? '<Shortcut Id="LaunchTheoremDesk" Directory="TheoremDeskMenu" Name="TheoremDesk" Advertise="yes" WorkingDirectory="APPLICATIONFOLDER" />' : '';
+   result += `<Component Id="${component}" Guid="${guid(file.relative)}" Win64="yes"><File Id="${fileId}" Name="${xml(file.name)}" Source="${xml(file.source)}" KeyPath="yes">${shortcut}</File></Component>\n`;
   }
   for (const [name, child] of tree.dirs) {
    const rel = relative + '/' + name;
@@ -87,16 +93,11 @@ try {
    <Component Id="OwnedInstallMetadata" Guid="${guid('owned-install-metadata')}" Win64="yes">
     <RegistryValue Root="HKLM" Key="Software\\TheoremDesk\\MSI" Name="InstallDir" Type="string" Value="[APPLICATIONFOLDER]" KeyPath="yes" />
     <util:RemoveFolderEx On="uninstall" Property="TD_INSTALL_PATH" />
+    <RemoveFolder Id="RemoveMenu" Directory="TheoremDeskMenu" On="uninstall" />
    </Component>
   </Directory></Directory>
-  <Directory Id="ProgramMenuFolder"><Directory Id="TheoremDeskMenu" Name="TheoremDesk (MSI)">
-   <Component Id="MenuShortcut" Guid="${guid('menu-shortcut')}" Win64="yes">
-    <Shortcut Id="LaunchTheoremDesk" Name="TheoremDesk" Target="[APPLICATIONFOLDER]TheoremDesk.exe" WorkingDirectory="APPLICATIONFOLDER" />
-    <RemoveFolder Id="RemoveMenu" On="uninstall" />
-    <RegistryValue Root="HKLM" Key="Software\\TheoremDesk\\MSI" Name="Menu" Type="integer" Value="1" KeyPath="yes" />
-   </Component>
-  </Directory></Directory></Directory>
-  <Feature Id="Complete" Title="TheoremDesk" Level="1">${components.map(c => `<ComponentRef Id="${c}" />`).join('')}<ComponentRef Id="OwnedInstallMetadata" /><ComponentRef Id="MenuShortcut" /></Feature>
+  <Directory Id="ProgramMenuFolder"><Directory Id="TheoremDeskMenu" Name="TheoremDesk (MSI)" /></Directory></Directory>
+  <Feature Id="Complete" Title="TheoremDesk" Level="1">${components.map(c => `<ComponentRef Id="${c}" />`).join('')}<ComponentRef Id="OwnedInstallMetadata" /></Feature>
  </Product>
 </Wix>`;
  fs.writeFileSync(path.join(output, 'TheoremDesk.wxs'), text);
