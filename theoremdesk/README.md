@@ -145,7 +145,7 @@ To upgrade one, change its `version` in `extensions.json` and rebuild. Built-in 
 ## Not done yet
 
 - **File-type icons.** The Windows and macOS icons for file types (`.py`, `.json`, ...) are still VSCodium's; the app icon and everything shown inside the app are TheoremDesk's.
-- **Installers.** Both Windows `.exe` installers pass installed checks and clean uninstall. The unsigned Mac `.dmg` passes packaged checks. Corrected Linux `.deb`/`.rpm` lifecycle checks pass; the downloaded DEB passes 54/54 offline checks with local CPU models. Windows `.msi`, AppImage and snap remain unbuilt. All use, or will need, the separate pinned AI pack. See `RELEASING.md` for artifact hashes and platform limits.
+- **Installers.** Both Windows `.exe` installers pass installed checks and clean uninstall. The unsigned Mac `.dmg` passes packaged checks. Corrected Linux `.deb`/`.rpm` lifecycle checks pass; the downloaded DEB passes 54/54 offline checks with local CPU models. The classic snap passes actual install, 17 editor checks and clean uninstall. Full Windows `.msi` and AppImage validation is in progress. All use the separate pinned AI pack. See `RELEASING.md` for artifact hashes and platform limits.
 - **CI.** Extension, packaging and bundle-audit checks run on Linux, Windows and macOS. Manual native-preview and mounted-Mac checks are available; hosted checks use no model inference. Inherited release workflows remain archived. Signed release publishing and the production update feed are not configured.
 - **Updates.** Off (`DISABLE_UPDATE=yes`) until there's a TheoremDesk release feed.
 - **Rust CLI.** Off (`SHOULD_BUILD_CLI=no`); `build_cli.sh` points it at VSCodium's endpoints.

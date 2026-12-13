@@ -8,6 +8,7 @@ Validated current previews are in the ignored `assets/` tree:
 | `TheoremDeskSetup-x64-1.143.17939-preview-de6a859.exe` | 1,036,554,321 | `484fd4d7fc2781502e361385426f84e14521b6ea8b87dee3444595b719eeba6e` |
 | `TheoremDesk-darwin-arm64-1.143.17939-preview-d9d60e0.dmg` | 2,094,321,273 | `597ccdd50d4aa76a3f19785f7497b691cc5deb5de7fb7cacc47d25a5b8f3f3e5` |
 | `theoremdesk_1.143.17939_amd64.deb` | 1,848,238,118 | `ff0db7db3737b8269d9b04391c292cc64093e6f048280d910260bf72ba174835` |
+| `theoremdesk_1.143.17939-preview-4f70a88_amd64.snap` | 1,795,555,328 | `62b90a84d5c81bf5865bc4d9706db8b4bb9a91d494a9a4e1a7c8b9fea8c8a44b` |
 
 Both Windows previews contain frozen runtime `7390cff`: actual installed core
 and model hashes match, six wizard/migration checks and 17 workflow checks pass
@@ -38,6 +39,15 @@ model weights; no system installation or model download. Figure review retains
 a note to verify the generated number `1.5` and notes that the runner saves the
 figure when its script omits `OUT`. Passing execution checks does not certify
 the mathematics. Local validation receipts are in `assets/native-linux-local-b1f0520/`.
+
+The classic `core24` snap passes actual installation, native first launch,
+all 17 editor checks from its read-only mount, rejection of an incomplete AI
+pack, and uninstall while preserving the account-data sentinel. Its downloaded
+local hash matches `SHA256SUMS`; receipts are in `assets/native-snap-4f70a88/`.
+[Snap build and lifecycle validation](https://github.com/Sudo-RR/theoremdesk/actions/runs/49132869960).
+This is a development-grade unsigned sideloadable preview, not a Snap Store
+publication. No hosted model inference was used. Signing/public release remain
+deferred by the owner's choice to continue unsigned previews.
 
 ## Earlier Windows baselines
 

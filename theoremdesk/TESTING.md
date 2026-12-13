@@ -9,6 +9,8 @@ Last updated: 13 December 2026.
 | Suite | Last result | Code it ran on | Notes |
 |---|---|---|---|
 | Unit tests | **213 / 213 pass** | Figure extraction/review fixes | TypeScript compilation passed; missing-fence caption recovery, quoted Python text and bounded diagnostic parsing added |
+| Native classic snap | **17 / 17 pass** | `4f70a88` packaging, validated `b1f0520` payload | Actual hosted Ubuntu 24.04 install, read-only first launch/editor workflow, incomplete model-pack rejection and uninstall/account-data preservation pass. Downloaded snap matches its pinned receipt. [Run](https://github.com/Sudo-RR/theoremdesk/actions/runs/49132869960) |
+| MSI lifecycle fixture | **Passed** | `70d6e30` | Real tiny MSI install, major upgrade, downgrade rejection, runtime-cache removal and account-data preservation on a disposable Windows runner. Full MSI payload validation is separate. [Run](https://github.com/Sudo-RR/theoremdesk/actions/runs/49134756010) |
 | Hosted CI | **213 / 213 on each OS** | `3f842c8` | Compilation, ten packaging fixtures (one POSIX-only skip on Windows) and Python bundle-audit tests pass. macOS packaging uses the documented modern Bash/coreutils prerequisites. [Run](https://github.com/Sudo-RR/theoremdesk/actions/runs/49117667156) |
 | Offline test, Windows | **54 / 54 pass** | `7390cff`, frozen run W12 | Real local models, bundled toolchains, generated figure and section compilation. All frozen runtime hashes match after the run; bundled Lean remains usable. |
 | Offline test, Linux (WSL) | **54 / 54 pass** | `7390cff`, frozen run L7 | Local CPU models, generated figure and body-section compilation. Outline 647 s, figure 235 s; section reported 5,915 s wall time across a host interruption. Section compiled; retained review note says an unreferenced existing figure was placed at the end. |
@@ -230,7 +232,7 @@ The saved-figure runner now reports line series with no finite paired data or en
 In rough order of importance:
 
 1. **Mac native model inference:** tool/editor/DMG checks pass; actual model tests require a local Mac environment under the owner's local-only constraint.
-2. **Additional formats:** Windows MSI, AppImage and snap remain unbuilt. Signed release publication and production updates need owner configuration.
+2. **Additional formats:** the classic snap preview passes native install/editor/uninstall checks. Full Windows MSI and AppImage validation is in progress. Signed release publication and production updates are deferred while the owner chooses unsigned previews.
 3. **Human scientific review:** a person reviewing substantial generated manuscripts in the diff view; larger research-paper quality remains beyond the compiled small manuscript and synthetic preservation fixtures.
 4. **Interactive setup pages:** silent installer lifecycles pass; navigation through setup pages has not been checked manually.
 5. **Long and non-Latin projects:** broader material-budget and language coverage, beyond the Latin Unicode captions already tested. Native Fedora package qualification is also outstanding.
