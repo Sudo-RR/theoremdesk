@@ -66,8 +66,9 @@ The existing WSL fixture contains only `resources`, not a complete Linux
 desktop app. It validates offline toolchains, but cannot be packaged into a
 working `.deb`, `.rpm` or AppImage. Build a complete branded Linux app first.
 The Apple Silicon macOS toolchain manifest now pins matching official release
-assets and published SHA-256 digests. Native bundling, toolchain checks and a
-complete desktop package remain untested. Use Bash 4.4 or newer, coreutils and
+assets and published SHA-256 digests. Native Python/TeX/Lean bundling and
+toolchain/template checks passed; AI and a complete desktop package remain
+untested. Use Bash 4.4 or newer, coreutils and
 zstd for the build; the system Bash is too old. Models must remain a separate,
 checksum-pinned pack on every platform.
 

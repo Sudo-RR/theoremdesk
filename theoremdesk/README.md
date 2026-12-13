@@ -67,7 +67,7 @@ A project's `.venv` is created from the bundled Python with `--system-site-packa
 
 **Not bundled:** Mathlib and Physlib. A new project still downloads their prebuilt files (`lake exe cache get`, several GB). That gets its own milestone.
 
-Windows (`win32-x64`) and Linux (`linux-x64`) are pinned and tested. Apple Silicon macOS (`darwin-arm64`) now has matching release assets pinned to their published SHA-256 digests, but still needs native bundling and offline validation. This is not a tested macOS package. On macOS, run the build with Bash 4.4 or newer and provide `sha256sum` (for example, Homebrew Bash and coreutils); macOS's default Bash 3 is too old. Linux and macOS bundling need `zstd` for the Lean archive. Model size comparisons use portable `wc`, without GNU `stat`.
+Windows (`win32-x64`) and Linux (`linux-x64`) are pinned and tested. Apple Silicon macOS (`darwin-arm64`) has matching pinned releases: native Python/TeX/Lean bundling, clean first launch, stable second launch and all 22 manuscript templates passed on a macOS runner with dead proxies during checks. AI and a complete macOS desktop package remain untested. On macOS, run the build with Bash 4.4 or newer and provide `sha256sum` (for example, Homebrew Bash and coreutils); macOS's default Bash 3 is too old. Linux and macOS bundling need `zstd` for the Lean archive. Model size comparisons use portable `wc`, without GNU `stat`.
 
 **Testing offline.** `bash theoremdesk/test_offline.sh <resources folder>` cuts the network (a network namespace on Linux; dead proxies and no pip index elsewhere), then runs the extension's own compiled first-launch code on a simulated clean machine (an empty data folder). It checks that:
 
