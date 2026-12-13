@@ -10,6 +10,7 @@ Validated current previews are in the ignored `assets/` tree:
 | `theoremdesk_1.143.17939_amd64.deb` | 1,848,238,118 | `ff0db7db3737b8269d9b04391c292cc64093e6f048280d910260bf72ba174835` |
 | `theoremdesk_1.143.17939-preview-4f70a88_amd64.snap` | 1,795,555,328 | `62b90a84d5c81bf5865bc4d9706db8b4bb9a91d494a9a4e1a7c8b9fea8c8a44b` |
 | `TheoremDesk-x86_64-1.143.17939-preview-6e02566.AppImage` | 1,403,480,568 | `06ee81641580b30d52b5c6b76a313d0b9c6704065a546a1619f66b2f332f89ea` |
+| `TheoremDesk-MSI-x64-1.143.17939-preview-1a1a5c3.zip` | 1,214,096,196 | `5d4c034a1c71e68850d50d5354fe0bbc6b59a7b4a6850c3e3920c28c719eb1ae` |
 
 Both Windows previews contain frozen runtime `7390cff`: actual installed core
 and model hashes match, six wizard/migration checks and 17 workflow checks pass
@@ -62,16 +63,41 @@ The downloaded image matches its checksum. A local WSL network namespace then
 passes actual CPU inference with both existing pinned models: 1,024-dimensional
 embeddings and a short chat response. No model download or OS installation;
 weights are hardlinked into isolated account data. Receipts are in
-`assets/native-appimage-6e02566/`. Reproduce locally with `TD_NODE=/path/to/node
-bash theoremdesk/tests/test_appimage_local.sh /path/to/TheoremDesk.AppImage
-/path/to/existing/TheoremDesk-AI` (one command). This is a loader/inference smoke
-check, not a repeat of the complete 54-check drafting suite.
+`assets/native-appimage-6e02566/`. Reproduce locally with:
+
+```bash
+TD_NODE=/path/to/node bash theoremdesk/tests/test_appimage_local.sh \
+  /path/to/TheoremDesk.AppImage /path/to/existing/TheoremDesk-AI
+```
+
+This is a loader/inference smoke check, not a repeat of the complete 54-check
+drafting suite.
 
 AppImage dependency deployment preserves the official Lean toolchain layout.
 Relocating its shared libraries caused the first read-only Lean check to fail;
 the corrected image passes both startup and native compilation. Earlier NSS,
 optional foreign/musl prebuild, WebKit and compression failures were corrected
 before this preview was accepted.
+
+## Windows MSI preview
+
+The Windows MSI delivery ZIP contains the MSI, all 22 external cabinets,
+checksums and installation instructions. Its final dataset has 61,082 files and
+61,083 components. A complete baseline extraction/SHA comparison found zero
+mismatches; final verification matches 19 unchanged cabinets byte-for-byte and
+freshly extracts/SHA-checks all 10,404 files in the three changed cabinets,
+including both shipped launchers. All cabinet memberships/sizes and table
+invariants pass. The extracted app passes 17 editor and six wizard/migration
+checks. Both model-import routes pass valid-pack (exit 0) and incomplete-pack
+(exit 1) tests using isolated account data and existing model hardlinks.
+
+The PowerShell route's original stale GUI-process exit-code failure is fixed by
+waiting on the actual process. The native batch route additionally works with
+spaces and does not require changing PowerShell execution policy. Actual MSI
+install/upgrade/uninstall checks use a tiny hosted fixture; the full-size app is
+tested by extraction. Full-size clean-VM installation and exhaustive ICE scans
+remain additional production qualification. Nothing was installed on the
+owner's machine for these MSI checks. Receipts are in `assets/msi-preview-delivery/`.
 
 ## Earlier Windows baselines
 
