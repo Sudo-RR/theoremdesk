@@ -48,12 +48,30 @@ function prepareMsi(app, output, version = '1.143.17939') {
  fs.writeFileSync(importer, `param([string]$ModelPack = (Join-Path $PSScriptRoot 'TheoremDesk-AI'))
 $ErrorActionPreference = 'Stop'
 if (!(Test-Path -LiteralPath $ModelPack -PathType Container)) { throw 'Pass the TheoremDesk-AI folder to Install-AI.ps1.' }
-$previousNodeMode = $env:ELECTRON_RUN_AS_NODE
+function Quote-NativePath([string]$Value) {
+ if ($Value.Contains('"')) { throw 'Invalid quote in file path' }
+ $trimmed = $Value.TrimEnd('\\')
+ '"' + $trimmed + ('\\' * (2 * ($Value.Length - $trimmed.Length))) + '"'
+}
+$start = New-Object Diagnostics.ProcessStartInfo
+$start.FileName = Join-Path $PSScriptRoot 'TheoremDesk.exe'
+$start.Arguments = (Quote-NativePath (Join-Path $PSScriptRoot 'resources/tools/install_ai_pack.js')) + ' ' + (Quote-NativePath (Resolve-Path -LiteralPath $ModelPack).Path)
+$start.UseShellExecute = $false
+$start.CreateNoWindow = $true
+$start.RedirectStandardOutput = $true
+$start.RedirectStandardError = $true
+$start.EnvironmentVariables['ELECTRON_RUN_AS_NODE'] = '1'
+$process = [Diagnostics.Process]::Start($start)
 try {
- $env:ELECTRON_RUN_AS_NODE = '1'
- & (Join-Path $PSScriptRoot 'TheoremDesk.exe') (Join-Path $PSScriptRoot 'resources/tools/install_ai_pack.js') (Resolve-Path -LiteralPath $ModelPack).Path
- if ($LASTEXITCODE -ne 0) { throw 'The model pack did not pass verification.' }
-} finally { $env:ELECTRON_RUN_AS_NODE = $previousNodeMode }
+ $stdout = $process.StandardOutput.ReadToEndAsync()
+ $stderr = $process.StandardError.ReadToEndAsync()
+ $process.WaitForExit()
+ $text = $stdout.GetAwaiter().GetResult()
+ $errorText = $stderr.GetAwaiter().GetResult()
+ if ($text) { Write-Output $text.TrimEnd() }
+ if ($errorText) { [Console]::Error.Write($errorText) }
+ if ($process.ExitCode -ne 0) { throw 'The model pack did not pass verification.' }
+} finally { $process.Dispose() }
 `);
  files.set('Install-AI.ps1', importer);
  // MSI's large-file-table schema supports 65,535 files. Exclude reproducible

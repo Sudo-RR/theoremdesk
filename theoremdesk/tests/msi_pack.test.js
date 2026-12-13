@@ -27,7 +27,11 @@ test('MSI owns its identifiers, preserves tool sources and excludes weights and 
  assert.match(source, /RemoveFolderEx On="uninstall" Property="TD_INSTALL_PATH"/);
  assert.match(source, /Software\\TheoremDesk\\MSI/);
  assert.match(fs.readFileSync(path.join(output, 'support/install_ai_pack.js'), 'utf8'), /dataDirectory/);
- assert.match(fs.readFileSync(path.join(output, 'Install-AI.ps1'), 'utf8'), /finally.*ELECTRON_RUN_AS_NODE/);
+ const importer = fs.readFileSync(path.join(output, 'Install-AI.ps1'), 'utf8');
+ assert.match(importer, /EnvironmentVariables\['ELECTRON_RUN_AS_NODE'\] = '1'/);
+ assert.match(importer, /WaitForExit\(\)/);
+ assert.match(importer, /process.ExitCode -ne 0/);
+ assert.doesNotMatch(importer, /LASTEXITCODE|\$env:ELECTRON_RUN_AS_NODE =/);
  const again = prepareMsi(app, output); assert.deepEqual(again, receipt);
  assert.equal(fs.readFileSync(path.join(output, 'TheoremDesk.wxs'), 'utf8'), source);
  assert.ok(fs.existsSync(path.join(app, 'resources/tools/ai/models/chat.gguf')));
