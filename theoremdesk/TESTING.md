@@ -10,7 +10,7 @@ Last updated: 13 December 2026.
 |---|---|---|---|
 | Unit tests | **213 / 213 pass** | Figure extraction/review fixes | TypeScript compilation passed; missing-fence caption recovery, quoted Python text and bounded diagnostic parsing added |
 | Hosted CI | **211 / 211 on each OS** | `de734b6` | Linux, Windows and macOS; extension compilation, four release regressions and Python bundle-audit tests passed. [Run](https://github.com/Sudo-RR/theoremdesk/actions/runs/49050378681) |
-| Offline test, Windows | **54 / 54 pass** | Workflow validation (run W11) | Real local models, bundled toolchains and read-only bundle audit; built extension refreshed before the run |
+| Offline test, Windows | **54 / 54 pass** | `7390cff`, frozen run W12 | Real local models, bundled toolchains, generated figure and section compilation. All frozen runtime hashes match after the run; bundled Lean remains usable. |
 | Offline test, Linux (WSL) | **54 / 54 pass** | Workflow validation (run L6) | Local CPU model, generated figure and complete body-section compilation; 651 s outline, 428 s figure, 566 s section |
 | In-app general test | **10 / 10 pass** | Installed per-user app, compiled extension overlay | Real local-model wizard review/search/rating, project creation with Git/Lean/BibTeX, agent reads, reviewed edit and Undo. Original run 8/10: inherited incomplete automation Git config and mixed-EOL test comparison; both test conditions corrected. |
 | In-app saved chat | **2 / 2 pass** | Original installed per-user app | Reopened isolated profile restored nine messages, including both agent questions |
@@ -18,7 +18,7 @@ Last updated: 13 December 2026.
 | Installed per-user workflow | **15 / 15 pass** | Original installer at `77fb2e3` | Real installed Python/LaTeX and editor workflow, synthetic replies. Installed model SHA-256 values match pins; tool bundle unchanged after first launch except allowed Python cache. |
 | Installed all-users workflow | **15 / 15 pass after cache repair** | Original installer at `77fb2e3` | Program Files paths and shared ProgramData models. Initial extension-host crashes traced to creating a Lean junction during stale-cache migration; normal standalone bootstrap repaired the shared cache. |
 | Installed all-users offline suite | **53 / 54** | Original installer at `77fb2e3` | All toolchains/templates, local models, outline and section compile passed. Figure failed twice: an unclosed model code fence left its Caption line in Python. Exact reply replay passes after extraction fix; full current-source rerun pending. |
-| Electron stale-cache regression | **5 / 5 wizard; 15 / 15 workflow** | Compiled junction fix over installed executable | Fresh, owned temporary cache with a stale bundle marker and dangling junction; repaired link explicitly checked against the current bundled Lean path. No owner-cache mutation for these regression fixtures. |
+| Electron stale-cache regression | **6 / 6 wizard; 17 / 17 workflow** | Compiled fixes over installed executable | Owned temporary caches exercise both dangling and existing-source junctions. Migration preserves the previous source and repairs the link without terminating the extension host. No owner-cache mutation for these fixtures. |
 | In-app phase 4 | **9 / 9 pass** | phase 4 working tree | Deterministic model replies, real bundled LaTeX, diff/apply/undo, declined/stale proposals, author-abstract guard and B4 preservation |
 | In-app Draft panel | **12 / 12 pass** | phase 6 | Includes the phase 4 checks plus initial prerequisites, live progress/concurrency and saved-output state |
 | In-app LaTeX Workshop | **6 / 6 pass** | B11 fix | Real packaged Electron compiler adapter, plain/BibTeX documents, invalid TeX and a workspace recipe override |
@@ -228,3 +228,5 @@ In rough order of importance:
 8. **The ML mode** (`theoremdesk.draft.mode = ml`), which no test runs.
 9. **Installers:** the all-users installer and the interactive setup pages. The `.msi`, macOS and Linux packages aren't built.
 10. **Non-English text and long projects:** materials over the prompt budget, and a manuscript with Unicode in its captions.
+
+The existing-source regression reproduced a second failure in the old Electron migration: recursive junction removal emptied the previous Lean source. The committed unlink fix preserves its bin directory and sentinel (6/6 live wizard checks). Run with `tests/run_app.ps1 -StaleCache -PreviousToolchain existing`. The repository bundle was restored from the pinned, SHA-verified archive before W12; the complete 54/54 run and post-run Lean version check passed. Superseded installer build outputs were discarded; current-source installers still need rebuilding.

@@ -17,6 +17,10 @@ exports.run = async function (ext, step) {
 			await new Promise((resolve) => setTimeout(resolve, 100));
 		}
 		step('a stale Lean junction is repaired without terminating the extension host', actual?.toLowerCase() === expected.toLowerCase() && fs.existsSync(path.join(link, 'bin')), { link, expected, actual });
+		if (process.env.TD_APP_TEST_PREVIOUS_SOURCE) {
+			const previous = process.env.TD_APP_TEST_PREVIOUS_SOURCE;
+			step('migration preserves the previous toolchain source', fs.existsSync(path.join(previous, 'bin')) && fs.readFileSync(path.join(previous, 'sentinel.txt'), 'utf8').trim() === 'previous bundle fixture', previous);
+		}
 	}
 	await vscode.commands.executeCommand('theoremdesk.newProjectWizard');
 	const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'td-wizard-create-'));

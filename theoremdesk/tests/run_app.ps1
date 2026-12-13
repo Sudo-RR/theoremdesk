@@ -3,6 +3,7 @@ param(
     [ValidateSet('general', 'workflow', 'refinement', 'latex', 'wizard-create', 'restore')][string]$Mode = 'workflow',
     [string]$ExtensionRoot,
     [switch]$StaleCache,
+    [ValidateSet('missing', 'existing')][string]$PreviousToolchain = 'missing',
     [string]$TestRoot
 )
 $ErrorActionPreference = 'Stop'
@@ -40,7 +41,12 @@ if ($StaleCache) {
     New-Item -ItemType Directory -Path $removed | Out-Null
     $name = $manifest.lean[0].Replace('/', '--').Replace(':', '---')
     New-Item -ItemType Junction -Path "$elan/toolchains/$name" -Target $removed | Out-Null
-    Remove-Item -LiteralPath $removed
+    if ($PreviousToolchain -eq 'existing') {
+        New-Item -ItemType Directory -Path "$removed/bin" | Out-Null
+        Set-Content -LiteralPath "$removed/sentinel.txt" -Value 'previous bundle fixture'
+    } else {
+        Remove-Item -LiteralPath $removed
+    }
 }
 
 # Automation credential configuration can lose empty values on GUI launch.
@@ -68,6 +74,7 @@ if ($StaleCache) {
         $start.EnvironmentVariables['LOCALAPPDATA'] = $localData
         $start.EnvironmentVariables['ELAN_HOME'] = $elan
         $start.EnvironmentVariables['TD_APP_TEST_STALE_HOME'] = $elan
+        if ($PreviousToolchain -eq 'existing') { $start.EnvironmentVariables['TD_APP_TEST_PREVIOUS_SOURCE'] = $removed }
     }
     $process = [Diagnostics.Process]::Start($start)
-    [pscustomobject]@{ TestRoot = $root; Results = $results; ProcessId = $process.Id } | ConvertTo-Json
+    [pscustomobject]@{ TestRoot = $root; Results = $results; ProcessId = $process.Id; PreviousSource = $(if ($StaleCache) { $removed } else { $null }) } | ConvertTo-Json
