@@ -65,9 +65,11 @@ its product identifiers and branding still belong to VSCodium.
 The existing WSL fixture contains only `resources`, not a complete Linux
 desktop app. It validates offline toolchains, but cannot be packaged into a
 working `.deb`, `.rpm` or AppImage. Build a complete branded Linux app first.
-The macOS toolchain manifest is also incomplete: verified platform-specific
-assets and hashes must be added before a bundled macOS app can be built and
-tested. Models must remain a separate, checksum-pinned pack on every platform.
+The Apple Silicon macOS toolchain manifest now pins matching official release
+assets and published SHA-256 digests. Native bundling, toolchain checks and a
+complete desktop package remain untested. Use Bash 4.4 or newer, coreutils and
+zstd for the build; the system Bash is too old. Models must remain a separate,
+checksum-pinned pack on every platform.
 
 Updates stay disabled by `env.sh` and `merge_product.js`. A production update
 feed needs a hosting destination and tested platform/version mappings to

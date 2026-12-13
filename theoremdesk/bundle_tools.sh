@@ -238,7 +238,7 @@ fi
 for model in "${CHAT_MODEL}" "${EMBED_MODEL}"; do
   # Copy only if changed: these are gigabytes.
   target="${DEST}/ai/models/$( basename "${model}" )"
-  if [[ ! -f "${target}" ]] || ! cmp -s <( stat -c %s "${model}" ) <( stat -c %s "${target}" ); then
+  if [[ ! -f "${target}" ]] || [[ "$( wc -c < "${model}" )" -ne "$( wc -c < "${target}" )" ]]; then
     cp "${model}" "${target}"
   fi
 done
