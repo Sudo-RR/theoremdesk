@@ -138,6 +138,18 @@ file associations, other editor registrations or update feeds. The manual/CI
 downgrade rejection and cleanup using a tiny fixture on a disposable runner;
 it does not install anything on the owner's machine.
 
+Every MSI build also validates the complete database using
+`check_msi_tables.ps1`: component/file/registry key-path reciprocity, unique
+GUIDs and target paths, owned installation and registry scope, feature coverage,
+private-font language metadata, and file-sequence/cabinet coverage. This follows
+[Windows Installer's key-path reciprocity rules](https://learn.microsoft.com/en-us/windows/win32/msi/ice02).
+The legacy ICE02/03 SQL scans take many minutes on the 61,081-file payload.
+For large previews the builder uses the complete-dataset checks and cabinet
+extraction/hash verification; the tiny actual install/upgrade fixture runs every
+ICE. Add `-FullValidation` to request exhaustive ICE scanning on a full-size
+package as an additional qualification step. Do not describe the default
+large-preview checks as a completed exhaustive ICE run.
+
 The `TheoremDesk Linux formats` workflow repackages the checksum-pinned native
 DEB from build `49118806979`. The AppImage uses separately pinned linuxdeploy,
 appimagetool and type-2 runtime hashes in `installer/appimage-tools.json`.
