@@ -1,6 +1,27 @@
 # Release preparation
 
-The current local Windows previews are in the ignored `assets/` directory:
+Validated current previews are in the ignored `assets/` tree:
+
+| Artifact | Bytes | SHA-256 |
+|---|---:|---|
+| `TheoremDeskUserSetup-x64-1.143.17939-preview-de6a859.exe` | 1,036,555,197 | `4b841aa1f470c985f43841f8b3f71fcf4ab2a5555400719a83233c6c0ae137d6` |
+| `TheoremDesk-darwin-arm64-1.143.17939-preview-d9d60e0.dmg` | 2,094,321,273 | `597ccdd50d4aa76a3f19785f7497b691cc5deb5de7fb7cacc47d25a5b8f3f3e5` |
+
+The Windows per-user preview contains frozen runtime `7390cff`: actual installed
+core and model hashes match, six wizard/migration checks and 17 workflow checks
+pass, and uninstall removes the test app, models, registry entry and a runtime
+cache sentinel created after setup. No manual cleanup was needed. The matching
+all-users preview is still building.
+
+The Mac preview built a complete branded app, passed all 22 templates and 17
+editor checks, then passed the packaged bootstrap and 17 editor checks again
+from a verified read-only DMG. Its downloaded local hash matches the receipt.
+Native AI inference remains untested; models stay separate. Native previews
+currently require system Git. These are unsigned previews, not public releases.
+
+## Earlier Windows baselines
+
+The original Windows preview files remain available for comparison:
 
 | Artifact | Bytes | SHA-256 |
 |---|---:|---|
@@ -11,9 +32,10 @@ Both include the extension built at `77fb2e3`. Both are unsigned. Compilation,
 checksums and the split model pack have been checked. The per-user preview
 has now been silently installed, checked and uninstalled; the all-users preview
 has also installed successfully and passed its workflow after shared-cache repair.
-Its full offline suite is still running. Interactive setup pages remain untested. Later extension
-fixes and the app-local runtime-cache uninstall rule are not in these assets;
-rebuild before presenting them as current-source previews. `TESTING.md`
+Its offline suite passed 53/54, exposing a figure extraction bug fixed later.
+Both baseline test installations were removed successfully. Interactive setup
+pages remain untested. Later extension fixes and the runtime-cache uninstall rule
+are not in these baseline files. `TESTING.md`
 distinguishes original installed-app checks from compiled extension overlays.
 
 ## Rebuilding Windows previews
