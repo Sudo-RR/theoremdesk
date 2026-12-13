@@ -67,7 +67,7 @@ A project's `.venv` is created from the bundled Python with `--system-site-packa
 
 **Not bundled:** Mathlib and Physlib. A new project still downloads their prebuilt files (`lake exe cache get`, several GB). That gets its own milestone.
 
-Windows (`win32-x64`) and Linux (`linux-x64`) are pinned and tested. Apple Silicon macOS (`darwin-arm64`) has matching pinned releases: native Python/TeX/Lean bundling, clean first launch, stable second launch and all 22 manuscript templates passed on a macOS runner with dead proxies during checks. AI and a complete macOS desktop package remain untested. On macOS, run the build with Bash 4.4 or newer and provide `sha256sum` (for example, Homebrew Bash and coreutils); macOS's default Bash 3 is too old. Linux and macOS bundling need `zstd` for the Lean archive. Model size comparisons use portable `wc`, without GNU `stat`.
+Windows (`win32-x64`) and Linux (`linux-x64`) are pinned and tested. Apple Silicon macOS (`darwin-arm64`) has matching pinned releases: native tools, all 22 templates and 17 editor checks pass, including checks from the packaged read-only DMG. Native Mac AI inference remains untested. On macOS, run the build with Bash 4.4 or newer and provide `sha256sum` (for example, Homebrew Bash and coreutils); macOS's default Bash 3 is too old. Linux and macOS bundling need `zstd` for the Lean archive. Model size comparisons use portable `wc`, without GNU `stat`.
 
 **Testing offline.** `bash theoremdesk/test_offline.sh <resources folder>` cuts the network (a network namespace on Linux; dead proxies and no pip index elsewhere), then runs the extension's own compiled first-launch code on a simulated clean machine (an empty data folder). It checks that:
 
@@ -145,8 +145,8 @@ To upgrade one, change its `version` in `extensions.json` and rebuild. Built-in 
 ## Not done yet
 
 - **File-type icons.** The Windows and macOS icons for file types (`.py`, `.json`, ...) are still VSCodium's; the app icon and everything shown inside the app are TheoremDesk's.
-- **Installers.** Windows `.exe` installers are built (above). The Windows `.msi`, macOS `.dmg` and Linux `.deb`/`.rpm`/AppImage/snap have not been: `prepare.sh` rebrands their metadata, but `build/windows/msi/vscodium.wxs`, `build/linux/` and `stores/` still use VSCodium's names, and they will need the same split for the AI models.
-- **CI.** TheoremDesk's extension and bundle-audit checks run on Linux, Windows and macOS. Inherited VSCodium release workflows are archived in `.github/upstream-workflows`; release builds are not automated yet.
+- **Installers.** Both rebuilt Windows `.exe` installers pass installed checks and clean uninstall. The unsigned Mac `.dmg` passes packaged checks. The complete Linux app is built; corrected `.deb`/`.rpm` install hooks and lifecycle are being checked. Windows `.msi`, AppImage and snap remain unbuilt. All use, or will need, the separate pinned AI pack. See `RELEASING.md` for artifact hashes and limits.
+- **CI.** Extension, packaging and bundle-audit checks run on Linux, Windows and macOS. Manual native-preview and mounted-Mac checks are available; hosted checks use no model inference. Inherited release workflows remain archived. Signed release publishing and the production update feed are not configured.
 - **Updates.** Off (`DISABLE_UPDATE=yes`) until there's a TheoremDesk release feed.
 - **Rust CLI.** Off (`SHOULD_BUILD_CLI=no`); `build_cli.sh` points it at VSCodium's endpoints.
 - **Insider builds.** Not branded; `prepare.sh` skips them.

@@ -5,13 +5,16 @@ Validated current previews are in the ignored `assets/` tree:
 | Artifact | Bytes | SHA-256 |
 |---|---:|---|
 | `TheoremDeskUserSetup-x64-1.143.17939-preview-de6a859.exe` | 1,036,555,197 | `4b841aa1f470c985f43841f8b3f71fcf4ab2a5555400719a83233c6c0ae137d6` |
+| `TheoremDeskSetup-x64-1.143.17939-preview-de6a859.exe` | 1,036,554,321 | `484fd4d7fc2781502e361385426f84e14521b6ea8b87dee3444595b719eeba6e` |
 | `TheoremDesk-darwin-arm64-1.143.17939-preview-d9d60e0.dmg` | 2,094,321,273 | `597ccdd50d4aa76a3f19785f7497b691cc5deb5de7fb7cacc47d25a5b8f3f3e5` |
 
-The Windows per-user preview contains frozen runtime `7390cff`: actual installed
-core and model hashes match, six wizard/migration checks and 17 workflow checks
-pass, and uninstall removes the test app, models, registry entry and a runtime
-cache sentinel created after setup. No manual cleanup was needed. The matching
-all-users preview is still building.
+Both Windows previews contain frozen runtime `7390cff`: actual installed core
+and model hashes match, six wizard/migration checks and 17 workflow checks pass
+for each, and both uninstallers remove their test app, model files and registry
+entry. A post-setup cache sentinel was removed by the per-user uninstaller;
+the all-users app directory was read-only to the ordinary test process.
+Both setups and uninstallers exit 0, with no reboot or manual cleanup.
+The owner's existing tool cache still passes all four checks without repairs.
 
 The Mac preview built a complete branded app, passed all 22 templates and 17
 editor checks, then passed the packaged bootstrap and 17 editor checks again
@@ -84,13 +87,13 @@ The Windows MSI needs WiX and its packaging-specific model split. WiX is not
 installed on the current machine. Do not run the upstream MSI builder as-is:
 its product identifiers and branding still belong to VSCodium.
 
-The existing WSL fixture contains only `resources`, not a complete Linux
-desktop app. It validates offline toolchains, but cannot be packaged into a
-working `.deb`, `.rpm` or AppImage. Build a complete branded Linux app first.
+The older WSL fixture contains only `resources`. A complete branded Linux
+desktop app now builds and passes native editor/template checks; corrected
+DEB/RPM packages and their installed lifecycle are being validated.
 The Apple Silicon macOS toolchain manifest now pins matching official release
 assets and published SHA-256 digests. Native Python/TeX/Lean bundling and
-toolchain/template checks passed; AI and a complete desktop package remain
-untested. Use Bash 4.4 or newer, coreutils and
+toolchain/template and packaged read-only DMG checks passed; native AI inference
+remains untested. Use Bash 4.4 or newer, coreutils and
 zstd for the build; the system Bash is too old. Models must remain a separate,
 checksum-pinned pack on every platform.
 
@@ -139,3 +142,8 @@ keys nor install a Copilot command. User data stays separate. The initial
 only their validated portable app is reused while rebuilding corrected packages.
 The preview Debian maintainer address uses `.invalid`; choose a project contact
 before publishing a release.
+
+The Linux AI runtime's ELF requirements include GLIBC 2.34 and GLIBCXX 3.4.30.
+The package metadata declares those requirements, including Debian's GCC 12
+runtime floor, rather than relying only on the editor's dependency scanner.
+See [GCC's library ABI history](https://gcc.gnu.org/onlinedocs/libstdc%2B%2B/manual/abi.html).
