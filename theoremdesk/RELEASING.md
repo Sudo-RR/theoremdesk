@@ -7,6 +7,7 @@ Validated current previews are in the ignored `assets/` tree:
 | `TheoremDeskUserSetup-x64-1.143.17939-preview-de6a859.exe` | 1,036,555,197 | `4b841aa1f470c985f43841f8b3f71fcf4ab2a5555400719a83233c6c0ae137d6` |
 | `TheoremDeskSetup-x64-1.143.17939-preview-de6a859.exe` | 1,036,554,321 | `484fd4d7fc2781502e361385426f84e14521b6ea8b87dee3444595b719eeba6e` |
 | `TheoremDesk-darwin-arm64-1.143.17939-preview-d9d60e0.dmg` | 2,094,321,273 | `597ccdd50d4aa76a3f19785f7497b691cc5deb5de7fb7cacc47d25a5b8f3f3e5` |
+| `theoremdesk_1.143.17939_amd64.deb` | 1,848,238,118 | `ff0db7db3737b8269d9b04391c292cc64093e6f048280d910260bf72ba174835` |
 
 Both Windows previews contain frozen runtime `7390cff`: actual installed core
 and model hashes match, six wizard/migration checks and 17 workflow checks pass
@@ -21,6 +22,22 @@ editor checks, then passed the packaged bootstrap and 17 editor checks again
 from a verified read-only DMG. Its downloaded local hash matches the receipt.
 Native AI inference remains untested; models stay separate. Native previews
 currently require system Git. These are unsigned previews, not public releases.
+
+The corrected Linux build at `b1f0520` produces DEB, RPM and a portable archive.
+Hosted checks pass all 22 templates, 17 raw-app and 17 installed-DEB workflow
+checks, and four installed-RPM wizard checks. Both package uninstallers remove
+post-setup app cache while preserving the checked foreign-product files.
+The RPM transaction was tested on Ubuntu with host dependencies and `--nodeps`,
+not on a native Fedora installation. [Build and lifecycle checks](https://github.com/Sudo-RR/theoremdesk/actions/runs/49118806979).
+
+The downloaded DEB also passes **54/54 offline checks locally in WSL Ubuntu
+24.04**, including real CPU inference, retrieval, tools, generated figure and
+section compilation. This uses the extracted package's extension and model
+server with an isolated account-data directory and existing checksum-verified
+model weights; no system installation or model download. Figure review retains
+a note to verify the generated number `1.5` and notes that the runner saves the
+figure when its script omits `OUT`. Passing execution checks does not certify
+the mathematics. Local validation receipts are in `assets/native-linux-local-b1f0520/`.
 
 ## Earlier Windows baselines
 
@@ -88,8 +105,8 @@ installed on the current machine. Do not run the upstream MSI builder as-is:
 its product identifiers and branding still belong to VSCodium.
 
 The older WSL fixture contains only `resources`. A complete branded Linux
-desktop app now builds and passes native editor/template checks; corrected
-DEB/RPM packages and their installed lifecycle are being validated.
+desktop app and corrected DEB/RPM packages pass native editor/template and
+installed lifecycle checks. The downloaded DEB passes local offline-model QA.
 The Apple Silicon macOS toolchain manifest now pins matching official release
 assets and published SHA-256 digests. Native Python/TeX/Lean bundling and
 toolchain/template and packaged read-only DMG checks passed; native AI inference
@@ -110,7 +127,7 @@ branded Linux x64 or Apple Silicon desktop app in an isolated hosted runner.
 It checks native tools, all manuscript templates and the editor workflow with
 synthetic replies. It never downloads model weights or performs model inference.
 Unsigned preview artifacts are retained for one day for local validation; they
-are not published releases. Native builds are still being validated.
+are not published releases. See the results and platform limits above.
 
 `TD_MODEL_LAYOUT=separate` makes `bundle_tools.sh` package the pinned AI runtime
 and model download metadata without weights. The default remains `bundled`,

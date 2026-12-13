@@ -18,7 +18,7 @@ test -f "$resources/app/extensions/theoremdesk.theoremdesk-core/out/llm.js"
 export XDG_DATA_HOME="$work/account-data"
 destination="$XDG_DATA_HOME/theoremdesk/models"
 mkdir -p "$destination"
-names="$("$node" -e 'const m=require(process.argv[1]);for(const key of ["chat","embedding"]){const f=m[key]?.file;if(!/^[\w.-]+$/.test(f)||f==="."||f==="..")throw Error("Invalid model filename");console.log(f)}' "$resources/tools/ai/models.json")"
+names="$("$node" -e 'const m=require(process.argv[1]);for(const key of ["chat","embedding"]){const f=m[key]?.file;if(typeof f!=="string"||!/^[\w.-]+$/.test(f)||f==="."||f==="..")throw Error("Invalid model filename");console.log(f)}' "$resources/tools/ai/models.json")"
 while IFS= read -r name; do
   # Reuse existing immutable pins. Across filesystems, copy into this owned fixture.
   ln "$models/$name" "$destination/$name" 2>/dev/null || cp "$models/$name" "$destination/$name"
