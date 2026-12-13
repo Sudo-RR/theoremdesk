@@ -52,6 +52,12 @@ jobs:
         run: npm run compile
       - name: Run unit tests
         run: node --test --test-reporter=spec test/*.test.js
+      - name: Prepare macOS packaging prerequisites
+        if: runner.os == 'macOS'
+        run: |
+          brew list bash coreutils >/dev/null 2>&1 || brew install bash coreutils
+          echo "$(brew --prefix bash)/bin" >> "$GITHUB_PATH"
+          echo "$(brew --prefix coreutils)/libexec/gnubin" >> "$GITHUB_PATH"
       - name: Test release packaging orchestration and offline model packs
         run: node --test ../../tests/*.test.js
       - name: Set up Python for the read-only bundle audit tests

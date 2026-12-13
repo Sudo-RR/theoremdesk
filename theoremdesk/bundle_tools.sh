@@ -24,6 +24,10 @@
 #   e.g. theoremdesk/bundle_tools.sh VSCode-win32-x64/resources win32-x64
 
 set -euo pipefail
+if (( BASH_VERSINFO[0] < 4 || (BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] < 4) )); then
+  echo 'TheoremDesk: bundling needs Bash 4.4 or newer (on macOS, install Homebrew Bash)' >&2
+  exit 2
+fi
 # Stop on errors inside $( ... ) too: every download and value is read that way.
 shopt -s inherit_errexit
 
