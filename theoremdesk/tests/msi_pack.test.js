@@ -17,7 +17,7 @@ function fixture(t) {
 test('MSI owns its identifiers, preserves tool sources and excludes weights and runtime caches', t => {
  const { app, output } = fixture(t); const receipt = prepareMsi(app, output);
  const source = fs.readFileSync(path.join(output, 'TheoremDesk.wxs'), 'utf8');
- assert.equal(receipt.fileCount, 10);
+ assert.equal(receipt.fileCount, 11);
  assert.match(source, /app &amp; spaces/);
  assert.match(source, /Init\.olean/); assert.match(source, /a\.py"/);
  assert.doesNotMatch(source, /\.gguf|__pycache__|app\.js\.map|VSCodium|Copilot|965370CD/);
@@ -32,6 +32,10 @@ test('MSI owns its identifiers, preserves tool sources and excludes weights and 
  assert.match(importer, /WaitForExit\(\)/);
  assert.match(importer, /process.ExitCode -ne 0/);
  assert.doesNotMatch(importer, /LASTEXITCODE|\$env:ELECTRON_RUN_AS_NODE =/);
+ const batch = fs.readFileSync(path.join(output, 'Install-AI.cmd'), 'utf8');
+ assert.match(batch, /setlocal DisableDelayedExpansion/);
+ assert.match(batch, /exit \/b %ERRORLEVEL%/);
+ assert.doesNotMatch(batch, /powershell|ExecutionPolicy/i);
  const again = prepareMsi(app, output); assert.deepEqual(again, receipt);
  assert.equal(fs.readFileSync(path.join(output, 'TheoremDesk.wxs'), 'utf8'), source);
  assert.ok(fs.existsSync(path.join(app, 'resources/tools/ai/models/chat.gguf')));
@@ -47,7 +51,8 @@ test('extracted MSI verification rejects altered libraries and unexpected files'
  for (const name of ['resources/tools/python/__pycache__', 'resources/tools/ai/models', 'resources/app/app.js.map']) fs.rmSync(path.join(extracted, name), { recursive: true });
  for (const name of ['prepare_model_pack.js','tools-manifest.json','install_ai_pack.js']) fs.copyFileSync(path.join(output, 'support', name), path.join(extracted, 'resources/tools', name));
  fs.copyFileSync(path.join(output, 'Install-AI.ps1'), path.join(extracted, 'Install-AI.ps1'));
- assert.equal(verifyMsiPayload(app, output, extracted).files, 10);
+ fs.copyFileSync(path.join(output, 'Install-AI.cmd'), path.join(extracted, 'Install-AI.cmd'));
+ assert.equal(verifyMsiPayload(app, output, extracted).files, 11);
  fs.writeFileSync(path.join(extracted, 'resources/tools/lean/Init.olean'), 'altered library');
  assert.throws(() => verifyMsiPayload(app, output, extracted), /mismatch/);
  fs.writeFileSync(path.join(extracted, 'unexpected.txt'), 'extra');

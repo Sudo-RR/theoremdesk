@@ -154,8 +154,12 @@ large-package schema; external cabinets avoid the embedded-MSI size limit.
 MSI uninstall removes its owned installation directory and generated caches,
 preserving account data, models and research outside that directory.
 
-Run the installed `Install-AI.ps1 /path/to/TheoremDesk-AI` as the intended user
-to import the separate checksum-pinned models using the bundled runtime.
+Run the installed `Install-AI.cmd` with the path to `TheoremDesk-AI` as the
+intended user to import the separate checksum-pinned models using the bundled
+runtime. It works without changing PowerShell execution policy. The optional
+`Install-AI.ps1` explicitly waits for the native process and checks its exit code;
+both launchers pass real valid-pack and incomplete-pack tests in isolated data
+folders. The batch route also passes a source path containing spaces.
 MSI setup performs no model downloads or inference and does not change PATH,
 file associations, other editor registrations or update feeds. The manual/CI
 `TheoremDesk MSI lifecycle` workflow tests real MSI install, major upgrade,

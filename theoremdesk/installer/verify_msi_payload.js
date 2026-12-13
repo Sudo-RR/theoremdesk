@@ -26,6 +26,7 @@ function verifyMsiPayload(app, build, extracted) {
  const expected = files(app, true), actual = files(extracted, false);
  for (const name of ['prepare_model_pack.js', 'tools-manifest.json', 'install_ai_pack.js']) expected.set('resources/tools/' + name, path.join(build, 'support', name));
  expected.set('Install-AI.ps1', path.join(build, 'Install-AI.ps1'));
+ expected.set('Install-AI.cmd', path.join(build, 'Install-AI.cmd'));
  if (expected.size !== actual.size) throw Error(`MSI file count differs: expected ${expected.size}, extracted ${actual.size}`);
  let bytes = 0;
  for (const [relative, source] of expected) {

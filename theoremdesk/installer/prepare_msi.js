@@ -74,6 +74,20 @@ try {
 } finally { $process.Dispose() }
 `);
  files.set('Install-AI.ps1', importer);
+ const batch = path.join(output, 'Install-AI.cmd');
+ fs.writeFileSync(batch, String.raw`@echo off
+setlocal DisableDelayedExpansion
+set "ELECTRON_RUN_AS_NODE=1"
+set "TD_MODEL_PACK=%~1"
+if not defined TD_MODEL_PACK set "TD_MODEL_PACK=%~dp0TheoremDesk-AI"
+if not exist "%TD_MODEL_PACK%\." (
+  echo Usage: %~nx0 "C:\path\to\TheoremDesk-AI" 1>&2
+  exit /b 2
+)
+"%~dp0TheoremDesk.exe" "%~dp0resources\tools\install_ai_pack.js" "%TD_MODEL_PACK%\."
+exit /b %ERRORLEVEL%
+`.replace(/\r?\n/g, '\r\n'));
+ files.set('Install-AI.cmd', batch);
  // MSI's large-file-table schema supports 65,535 files. Exclude reproducible
  // bytecode/source maps, not source libraries, to remain within that limit.
  if (files.size > 65535) throw Error('Payload exceeds MSI file-table limit: ' + files.size);
