@@ -41,6 +41,8 @@ export interface DraftFigure {
 	objective?: string;
 	/** Generated figures: the script, relative to the project. */
 	script?: string;
+	/** Advisory checks of the saved plot, retained when the figure is reused. */
+	runtimeNotes?: string[];
 }
 
 // ---------------------------------------------------------------------------
@@ -308,9 +310,39 @@ export function figureMessages(outline: Outline, materials: Materials, figure: O
 }
 
 /** The script and caption from a reply. */
+/** Only locate quoted strings when recovering a trailing metadata line. */
+function hasUnclosedPythonString(text: string): boolean {
+	let quote = '';
+	for (let i = 0; i < text.length; i++) {
+		if (quote) {
+			if (text[i] === '\\') { i++; }
+			else if (text.startsWith(quote, i)) { i += quote.length - 1; quote = ''; }
+		} else if (text[i] === '#') {
+			while (i < text.length && text[i] !== '\n') { i++; }
+		} else if (text[i] === '"' || text[i] === "'") {
+			quote = text.startsWith(text[i].repeat(3), i) ? text[i].repeat(3) : text[i];
+			i += quote.length - 1;
+		}
+	}
+	return Boolean(quote);
+}
+
 export function extractFigure(reply: string): { code: string; caption: string } {
-	const code = (/```(?:python|py)?[ \t]*\r?\n([\s\S]*?)(?:```|$)/i.exec(reply)?.[1] ?? '').replace(/\r\n/g, '\n').trim();
-	const caption = (/^[ \t*]*caption[ \t*]*:[ \t*]*(.+)$/im.exec(reply.replace(/```[\s\S]*?```/g, ''))?.[1] ?? '').replace(/\*+$/, '').trim();
+	const fence = /```(?:python|py)?[ \t]*\r?\n([\s\S]*?)(```|$)/i.exec(reply);
+	let code = (fence?.[1] ?? '').replace(/\r\n/g, '\n').trim();
+	const readCaption = (text: string) => (/^[ \t*]*caption[ \t*]*:[ \t*]*(.+)$/im.exec(text)?.[1] ?? '').replace(/\*+$/, '').trim();
+	let caption = readCaption(reply.replace(/```[\s\S]*?```/g, ''));
+	if (fence && !fence[2]) {
+		// An omitted closing fence must not turn the caption into Python code.
+		// Keep literal Caption: text inside strings, and leave real syntax errors
+		// to the existing Python execution/one-repair path.
+		caption = readCaption(reply.slice(0, fence.index));
+		const trailing = /(?:^|\n)[ \t*]*caption[ \t*]*:[ \t*]*(.+?)[ \t]*(?:\n[ \t]*)*$/i.exec(code);
+		if (trailing && !hasUnclosedPythonString(code.slice(0, trailing.index))) {
+			caption = trailing[1].replace(/\*+$/, '').trim();
+			code = code.slice(0, trailing.index).trim();
+		}
+	}
 	return { code, caption };
 }
 
@@ -357,9 +389,12 @@ export function runnableScript(code: string, out: string): string {
 		// Every save goes to OUT, whatever file name the script gives: it must write nothing else.
 		'import matplotlib.figure as _mfig',
 		'_save = _mfig.Figure.savefig',
+		'_saved = []',
 		'def _save_to_out(self, *args, **kwargs):',
 		'    kwargs.pop("format", None)',
-		'    return _save(self, OUT, **kwargs)',
+		'    result = _save(self, OUT, **kwargs)',
+		'    _saved.append(self)',
+		'    return result',
 		'_mfig.Figure.savefig = _save_to_out',
 		// Every figure made, so one closed or made without pyplot can still be saved.
 		'_made = []',
@@ -380,12 +415,43 @@ export function runnableScript(code: string, out: string): string {
 		'if not os.path.exists(OUT):',
 		'    _drawn = [f for f in _made if f.axes]',
 		'    if _drawn:',
-		'        _save(_drawn[-1], OUT, bbox_inches="tight")',
+		'        _save_to_out(_drawn[-1], bbox_inches="tight")',
 		'    else:',
 		`        print(${JSON.stringify(NO_FIGURE)})`,
 		'        raise SystemExit(1)',
 		'',
+		// Review only the figure actually saved, not discarded intermediate plots.
+		// These checks are advisory and do not validate the underlying mathematics.
+		'import numpy as _np',
+		'_review = []',
+		'for _fig in _saved[-1:]:',
+		'    for _ax in _fig.axes:',
+		'        for _line in _ax.lines:',
+		'            if not _line.get_visible() or _line.get_alpha() == 0:',
+		'                continue',
+		'            try:',
+		'                _xy = _line.get_xydata()',
+		'                if not _xy.size:  # empty legend handles are intentional',
+		'                    continue',
+		'                _finite = _xy[_np.isfinite(_xy).all(axis=1)]',
+		'                if not len(_finite):',
+		'                    _review.append("A plotted series has no finite paired values; check its calculation.")',
+		'                elif _ax.name == "rectilinear":',
+		'                    _xlo, _xhi = sorted(_ax.get_xlim())',
+		'                    _ylo, _yhi = sorted(_ax.get_ylim())',
+		'                    if (_finite[:, 0].max() < _xlo or _finite[:, 0].min() > _xhi or _finite[:, 1].max() < _ylo or _finite[:, 1].min() > _yhi):',
+		'                        _review.append("A plotted series lies entirely outside the axis limits; review the plot.")',
+		'            except Exception:  # unsupported artists remain for author review',
+		'                pass',
+		'for _note in dict.fromkeys(_review):',
+		'    print("TheoremDesk figure review: " + _note)',
+		'',
 	].join('\n');
+}
+
+/** Advisory diagnostics from the executed plot, kept in its existing report. */
+export function figureRuntimeNotes(output: string): string[] {
+	return [...new Set([...output.matchAll(/^TheoremDesk figure review: ([^\r\n]+)$/gm)].map((m) => m[1].trim()))].slice(0, 5);
 }
 
 /** What a script that ran but drew nothing is told. */
@@ -470,7 +536,7 @@ export function figuresMarkdown(title: string, figures: DraftFigure[], outline: 
 	const lines = [`# Figures for "${title}"`, '', 'TheoremDesk places each figure in its section when the sections are written.', ''];
 	for (const f of figures) {
 		lines.push(`## ${f.label} — ${f.origin === 'manuscript' ? 'from the manuscript' : 'made by TheoremDesk'}`, '', `- File: \`${f.file}\`${f.script ? `; script: \`${f.script}\`` : ''}`, `- Section: ${outline.sections[f.section]?.title ?? '?'}`, `- Caption: ${f.caption || '(none)'}`);
-		for (const n of perFigure.get(f.id) ?? []) {
+		for (const n of perFigure.get(f.id) ?? (Array.isArray(f.runtimeNotes) ? f.runtimeNotes.filter((n) => typeof n === 'string') : [])) {
 			lines.push(`- ${n}`);
 		}
 		lines.push('');

@@ -240,10 +240,12 @@ async function main() {
 			fsF.writeFileSync(path.join(require('os').tmpdir(), 'td-draft-figure-last.py'), `${script.code}\n\n# ---- output of the last run\n${ran.output.split('\n').map((l) => `# ${l}`).join('\n')}\n`);
 			const caption = FG.checkCaption(script.caption, FG.figureNumbers(outline, materials, wanted), outline.results.some((x) => x.evidence === 'proven_in_lean'));
 			const made = ran.ok ? FG.generatedFigure(outline, script, figFile, `.theoremdesk/draft/figures/${wanted.figure_id}.py`, caption.caption) : undefined;
+			const plotNotes = FG.figureRuntimeNotes(ran.output);
+			if (made) { made.runtimeNotes = plotNotes; }
 			step(
 				'Draft the Paper: a figure made by a script the model writes, run with the bundled Python (local model)',
 				ran.ok && script.warnings.length === 0 && plan.figures.every((f) => f.materials.length > 0),
-				`${((Date.now() - t6) / 1000).toFixed(0)} s; ${wanted.figure_id}${fixed ? ' (fixed once)' : ''}; ${ran.ok ? `${fsF.statSync(figOut).size} bytes` : `failed: ${ran.output.slice(-300)}`}; kept from the manuscript: ${plan.figures.map((f) => `${f.label} (${f.materials.join(', ') || 'no materials'}; section ${f.section + 1})`).join(', ') || 'none'}; warnings: ${script.warnings.join(' | ') || 'none'}; notes: ${[...script.notes, ...caption.notes].join(' | ') || 'none'}; caption: "${caption.caption.slice(0, 120)}"`,
+				`${((Date.now() - t6) / 1000).toFixed(0)} s; ${wanted.figure_id}${fixed ? ' (fixed once)' : ''}; ${ran.ok ? `${fsF.statSync(figOut).size} bytes` : `failed: ${ran.output.slice(-300)}`}; kept from the manuscript: ${plan.figures.map((f) => `${f.label} (${f.materials.join(', ') || 'no materials'}; section ${f.section + 1})`).join(', ') || 'none'}; warnings: ${script.warnings.join(' | ') || 'none'}; notes: ${[...script.notes, ...caption.notes, ...plotNotes].join(' | ') || 'none'}; caption: "${caption.caption.slice(0, 120)}"`,
 			);
 			const figures = [...plan.figures, ...(made ? [made] : [])];
 

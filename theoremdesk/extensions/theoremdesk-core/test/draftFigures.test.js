@@ -135,7 +135,7 @@ test('figure scripts: the prompt, the reply, the checks and what runs', () => {
 	assert.match(runnable, /_mfig\.Figure\.__init__ = _init_and_keep/);
 	assert.match(runnable, /_code = compile\(".*", "figure_script\.py", "exec"\)/);
 	assert.match(runnable, /except SystemExit as _e:\n {4}if _e\.code not in \(None, 0\):\n {8}raise/);
-	assert.match(runnable, /_save\(_drawn\[-1\], OUT, bbox_inches="tight"\)/);
+	assert.match(runnable, /_save_to_out\(_drawn\[-1\], bbox_inches="tight"\)/);
 	assert.ok(runnable.includes(`print(${JSON.stringify(F.NO_FIGURE)})\n        raise SystemExit(1)`));
 	// The code is one Python string: quotes, backslashes and newlines survive.
 	const tricky = 'plt.xlabel(r"$\\theta_0$")\nprint("a \\"b\\"")';
@@ -145,6 +145,26 @@ test('figure scripts: the prompt, the reply, the checks and what runs', () => {
 	assert.equal(c.caption, 'The drift\\_rate for 9.9 cases, 5\\% off, verified in Lean.');
 	assert.ok(c.notes.some((n) => /9\.9/.test(n)));
 	assert.ok(c.notes.some((n) => /Lean/.test(n)));
+});
+
+test('an unclosed figure fence separates trailing captions without cutting Python strings', () => {
+	const script = '# The pendulum\'s supplied series\nplt.plot([0, 1])\nplt.savefig(OUT)';
+	const parsed = F.extractFigure('```python\r\n' + script.replace(/\n/g, '\r\n') + '\r\n\r\nCaption: The pendulum\'s period.\r\n');
+	assert.equal(parsed.code, script);
+	assert.equal(parsed.caption, "The pendulum's period.");
+	const closed = F.extractFigure('```python\nlabel = """\nCaption: literal text\n"""\n```\nCaption: Actual metadata.');
+	assert.ok(closed.code.includes('Caption: literal text'));
+	assert.equal(closed.caption, 'Actual metadata.');
+	for (const literal of ['label = """\nCaption: literal text', 'label = """\nCaption: literal text"""', "label = 'unfinished\nCaption: literal text"]) {
+		const kept = F.extractFigure('```python\n' + literal);
+		assert.equal(kept.code, literal);
+		assert.equal(kept.caption, '');
+	}
+});
+
+test('runtime plot review notes are bounded and deduplicated', () => {
+	assert.deepEqual(F.figureRuntimeNotes('Exit 0\r\nTheoremDesk figure review: Missing values.\r\nTheoremDesk figure review: Missing values.\r\nOther output\n'), ['Missing values.']);
+	assert.equal(F.figureRuntimeNotes(Array.from({ length: 8 }, (_, i) => `TheoremDesk figure review: Note ${i}`).join('\n')).length, 5);
 });
 
 test('writing a script with a model, and fixing it from its error', async () => {

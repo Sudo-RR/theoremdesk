@@ -49,7 +49,7 @@ async function main() {
 		}
 		assert.match(run, /^Exit 0/); assert.ok(fs.statSync(figurePath).size > 0);
 		const caption = FG.checkCaption(script.caption, FG.figureNumbers(outline, materials, wanted), false);
-		const figure = FG.generatedFigure(outline, script, figureFile, 'figure.py', caption.caption); figure.section = 1;
+		const figure = FG.generatedFigure(outline, script, figureFile, 'figure.py', caption.caption); figure.section = 1; figure.runtimeNotes = FG.figureRuntimeNotes(run);
 		const ctx = { outline, materials, citations: [], written: new Map(), figures: [figure] }, written = [];
 		for (let index = 0; index < outline.sections.length; index++) {
 			console.error(`Writing ${outline.sections[index].title}`);

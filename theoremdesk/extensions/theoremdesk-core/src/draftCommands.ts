@@ -19,7 +19,7 @@ import { CliAgent, CliJsonModel, findCli } from './cliModels';
 import { gatherMaterials, Materials, materialsMarkdown } from './draft/materials';
 import { applyLiterature, CitationEntry, findLiterature, LiteraturePaper, LiteratureResult, literatureMarkdown } from './draft/literature';
 import { CompileResult, compileAndFix, savedSection, SectionCheck, SectionContext, sectionFileName, sectionHeader, sectionRefs, sectionsMarkdown, WrittenSection, writeAbstract, writeSection } from './draft/sections';
-import { checkCaption, DraftFigure, FigureScript, figureNumbers, figuresMarkdown, generatedFigure, manuscriptFigures, placeFigures, planFigures, projectNotebooks, runnableScript, writeFigureScript } from './draft/figures';
+import { checkCaption, DraftFigure, FigureScript, figureNumbers, figureRuntimeNotes, figuresMarkdown, generatedFigure, manuscriptFigures, placeFigures, planFigures, projectNotebooks, runnableScript, writeFigureScript } from './draft/figures';
 import { applyEdit, proposalOpen, readText, reviewProposal } from './editReview';
 import { findBundledTools } from './tools';
 import { generateOutline, Outline, outlineMarkdown } from './draft/outline';
@@ -394,6 +394,7 @@ export class DraftCommands {
 		const plan = planFigures({ ...outline, figures: outline.figures.filter((f) => !keep.some((k) => k.id === f.figure_id)) }, existing);
 		const notes = [...plan.notes];
 		const perFigure = new Map<string, string[]>();
+		let plotReviews = keep.filter((f) => Array.isArray(f.runtimeNotes) && f.runtimeNotes.length > 0).length;
 		const made: DraftFigure[] = [...keep];
 		const python = findBundledTools(vscode.env.appRoot, process.platform, nodeFs)?.python;
 		if (plan.toMake.length && !(python && fs.existsSync(python))) {
@@ -452,7 +453,10 @@ export class DraftCommands {
 								const checked = checkCaption(s.caption, figureNumbers(outline, materials, s.figure), leanProven);
 								const fig = generatedFigure(outline, s, file, vscode.workspace.asRelativePath(scriptPath(s.figure.figure_id)), checked.caption);
 								made.push(fig);
-								perFigure.set(fig.id, [...s.warnings, ...s.notes, ...checked.notes, ...(round ? ['Fixed once after an error.'] : [])]);
+								const runtimeNotes = figureRuntimeNotes(result.output);
+								fig.runtimeNotes = runtimeNotes;
+								if (runtimeNotes.length) { plotReviews++; }
+								perFigure.set(fig.id, [...s.warnings, ...s.notes, ...checked.notes, ...runtimeNotes, ...(round ? ['Fixed once after an error.'] : [])]);
 							} else if (round === 0) {
 								this.report(progress, 'figures', `Fixing ${s.figure.figure_id}`);
 								const fixed = await writeFigureScript(model, outline, materials, s.figure, { code: s.code, error: result.output }, abort.signal);
@@ -483,7 +487,7 @@ export class DraftCommands {
 		const write = 'Write the Sections';
 		const kept = plan.figures.length;
 		const choice = await this.choose(
-			`${figures.length} figure${figures.length === 1 ? '' : 's'} for the draft: ${kept} from the manuscript, ${made.length} made. Writing the sections comes next.`,
+			`${figures.length} figure${figures.length === 1 ? '' : 's'} for the draft: ${kept} from the manuscript, ${made.length} made. Writing the sections comes next.${plotReviews ? ' Review the plot warnings in the figure report before using these figures.' : ''}`,
 			{},
 			write,
 		);

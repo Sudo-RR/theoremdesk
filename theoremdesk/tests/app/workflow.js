@@ -116,6 +116,15 @@ exports.run = async function (ext, step) {
 		ext.exports.testing.draft(declined, approve); await vscode.commands.executeCommand('theoremdesk.draft.figures');
 		step('declining a figure script never executes it', !fs.existsSync(path.join(root, 'declined-script-ran.txt')) && !fs.existsSync(path.join(path.dirname(manuscript), 'figures', 'fig_cancelled.pdf')) && /Not run/.test(fs.readFileSync(path.join(dir, 'figures.md'), 'utf8')), 'Script saved for review, not executed');
 
+		outline.figures = [{ figure_id: 'fig_plot_review', objective: 'Plot the supplied values.', materials: ['R1'] }]; saveOutline();
+		mode = 'again'; const reviewStart = questions.length;
+		const emptySeries = fakeModel(['import matplotlib.pyplot as plt\nplt.plot([0,1],[None,None])\nplt.savefig(OUT)']);
+		ext.exports.testing.draft(emptySeries, approve); await vscode.commands.executeCommand('theoremdesk.draft.figures');
+		step('missing plotted values are flagged in the figure report and handoff', /no finite paired values/.test(fs.readFileSync(path.join(dir, 'figures.md'), 'utf8')) && questions.slice(reviewStart).some((q) => /Review the plot warnings/.test(q.question)), 'Advisory diagnostics remain visible before using the figure');
+		mode = 'keep'; const keepReview = fakeModel([]);
+		ext.exports.testing.draft(keepReview, approve); await vscode.commands.executeCommand('theoremdesk.draft.figures');
+		step('Keep Them preserves runtime plot warnings without regenerating the figure', keepReview.figureCalls === 0 && figureState().figures[0].runtimeNotes.some((n) => /no finite paired values/.test(n)) && /no finite paired values/.test(fs.readFileSync(path.join(dir, 'figures.md'), 'utf8')), 'Saved diagnostics remain attached to the reused figure');
+
 		fs.rmSync(path.join(dir, 'figures.json')); mode = 'without';
 		const without = fakeModel([]);
 		ext.exports.testing.draft(without, approve); await vscode.commands.executeCommand('theoremdesk.draft.sections');
