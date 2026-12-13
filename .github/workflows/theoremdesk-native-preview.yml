@@ -111,7 +111,7 @@ jobs:
           NO_PROXY: 127.0.0.1,localhost
           PIP_NO_INDEX: '1'
         run: |
-          node theoremdesk/tests/first_launch.js theoremdesk/extensions/theoremdesk-core/out "$TD_NATIVE_RESOURCES" "$RUNNER_TEMP/td-native-data"
+          node theoremdesk/tests/first_launch.js "$TD_NATIVE_RESOURCES/app/extensions/theoremdesk.theoremdesk-core/out" "$TD_NATIVE_RESOURCES" "$RUNNER_TEMP/td-native-data"
           texbin="$(dirname "$(find "$TD_NATIVE_RESOURCES/tools/tinytex/bin" -name pdflatex | head -1)")"
           bash theoremdesk/test_templates.sh "$texbin" "$TD_NATIVE_RESOURCES/tools/python/bin/python3"
           test -z "$(find "$TD_NATIVE_RESOURCES/tools/ai/models" -name '*.gguf' -print -quit)"
