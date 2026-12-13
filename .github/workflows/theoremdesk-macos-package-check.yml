@@ -1,0 +1,62 @@
+name: TheoremDesk mounted macOS package check
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Native preview build run ID
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  mounted-package:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: '.nvmrc'
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          pattern: theoremdesk-darwin-arm64-*
+          path: ${{ runner.temp }}/native-preview-download
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ github.token }}
+      - name: Verify and check the read-only mounted package (no models)
+        env:
+          HTTP_PROXY: http://127.0.0.1:9
+          HTTPS_PROXY: http://127.0.0.1:9
+          ALL_PROXY: http://127.0.0.1:9
+          NO_PROXY: 127.0.0.1,localhost
+          PIP_NO_INDEX: '1'
+          TD_APP_TEST_OUT: ${{ runner.temp }}/td-mounted-workflow.json
+        run: |
+          dmg="$(find "$RUNNER_TEMP/native-preview-download" -name '*.dmg' -type f | head -1)"
+          test -n "$dmg"
+          (cd "$(dirname "$dmg")" && shasum -a 256 -c SHA256SUMS)
+          hdiutil verify "$dmg"
+          mount="$RUNNER_TEMP/TD mounted preview"
+          mkdir -p "$mount"
+          hdiutil attach -readonly -nobrowse -mountpoint "$mount" "$dmg"
+          trap 'hdiutil detach "$mount" || hdiutil detach -force "$mount"' EXIT
+          resources="$mount/TheoremDesk.app/Contents/Resources"
+          out="$resources/app/extensions/theoremdesk.theoremdesk-core/out"
+          test -z "$(find "$resources/tools/ai/models" -name '*.gguf' -print -quit)"
+          node theoremdesk/tests/first_launch.js "$out" "$resources" "$RUNNER_TEMP/td-mounted-data"
+          bash theoremdesk/tests/run_app.sh "$mount" workflow
+          node - <<'NODE'
+          const fs = require('node:fs');
+          const r = JSON.parse(fs.readFileSync(process.env.TD_APP_TEST_OUT, 'utf8'));
+          if (r.stage !== 'finished' || r.steps.length < 17 || r.steps.some(s => !s.ok)) throw Error('Mounted workflow failed');
+          console.log('Read-only mounted editor workflow: ' + r.steps.length + '/' + r.steps.length);
+          NODE
