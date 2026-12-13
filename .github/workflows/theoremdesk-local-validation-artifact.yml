@@ -1,0 +1,42 @@
+name: TheoremDesk local validation artifact
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Successful Linux native preview run
+        type: string
+        required: true
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  select-debian-package:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          pattern: theoremdesk-linux-x64-*
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ github.token }}
+          path: source-artifact
+      - name: Retain only the verified package needed locally
+        shell: bash
+        run: |
+          deb="$(find source-artifact -name '*.deb' -type f | head -1)"
+          test -n "$deb"
+          (cd "$(dirname "$deb")" && grep '  .*\.deb$' SHA256SUMS | sha256sum -c -)
+          mkdir local-validation
+          cp "$deb" local-validation/
+          (cd "$(dirname "$deb")" && grep '  .*\.deb$' SHA256SUMS) > local-validation/SHA256SUMS
+          find source-artifact -name '*workflow.json' -type f -exec cp {} local-validation/ \;
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: theoremdesk-linux-local-validation-${{ inputs.run_id }}
+          path: local-validation/*
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
