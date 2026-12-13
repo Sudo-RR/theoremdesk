@@ -1,0 +1,72 @@
+name: TheoremDesk native toolchains
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: theoremdesk-native-tools-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  macos-tools:
+    name: Apple Silicon tools (no models)
+    runs-on: macos-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: '.nvmrc'
+      - name: Prepare native build prerequisites
+        run: |
+          test "$(uname -m)" = arm64
+          brew list bash coreutils zstd >/dev/null 2>&1 || brew install bash coreutils zstd
+          echo "$(brew --prefix bash)/bin" >> "$GITHUB_PATH"
+          mkdir -p "$RUNNER_TEMP/td-native/resources/app"
+      - name: Compile the extension
+        working-directory: theoremdesk/extensions/theoremdesk-core
+        run: |
+          npm ci --no-audit --no-fund
+          npm run compile
+      - name: Bundle Python, TeX and Lean (no AI binaries or weights)
+        env:
+          TD_BUNDLE_ONLY: python tex lean git
+        run: |
+          bash theoremdesk/bundle_tools.sh "$RUNNER_TEMP/td-native/resources" darwin-arm64
+          node - <<'NODE'
+          const fs = require('node:fs');
+          const manifest = require('./theoremdesk/tools/tools.json')['darwin-arm64'];
+          // Fixture marker for this tool-only smoke test, never a desktop package.
+          fs.writeFileSync(`${process.env.RUNNER_TEMP}/td-native/resources/tools/bundled.json`, JSON.stringify({
+            platform: 'darwin-arm64', python: manifest.python.version, tinytex: manifest.tinytex.version,
+            elan: manifest.elan.version, lean: [manifest.lean.toolchain]
+          }));
+          NODE
+      - name: Validate first launch and all manuscript templates offline
+        env:
+          HTTP_PROXY: http://127.0.0.1:9
+          HTTPS_PROXY: http://127.0.0.1:9
+          ALL_PROXY: http://127.0.0.1:9
+          NO_PROXY: 127.0.0.1,localhost
+          PIP_NO_INDEX: '1'
+          PIP_DISABLE_PIP_VERSION_CHECK: '1'
+        run: |
+          resources="$RUNNER_TEMP/td-native/resources"
+          node theoremdesk/tests/first_launch.js theoremdesk/extensions/theoremdesk-core/out "$resources" "$RUNNER_TEMP/td-native/data"
+          node theoremdesk/tests/first_launch.js theoremdesk/extensions/theoremdesk-core/out "$resources" "$RUNNER_TEMP/td-native/data" > "$RUNNER_TEMP/td-native/second.json"
+          node - <<'NODE'
+          const fs = require('node:fs');
+          const result = JSON.parse(fs.readFileSync(`${process.env.RUNNER_TEMP}/td-native/second.json`, 'utf8'));
+          if (!Array.isArray(result.repaired) || result.repaired.length) throw new Error('Second launch unexpectedly repaired the toolchain');
+          NODE
+          texbin="$(dirname "$(find "$resources/tools/tinytex/bin" -name pdflatex | head -1)")"
+          test -x "$texbin/pdflatex"
+          bash theoremdesk/test_templates.sh "$texbin" "$resources/tools/python/bin/python3"

@@ -71,6 +71,12 @@ complete desktop package remain untested. Use Bash 4.4 or newer, coreutils and
 zstd for the build; the system Bash is too old. Models must remain a separate,
 checksum-pinned pack on every platform.
 
+The manually dispatched `TheoremDesk native toolchains` workflow bundles
+Python, TeX and Lean on an Apple Silicon runner, then checks first launch,
+second-launch stability and all manuscript templates with dead proxies.
+It downloads no AI binaries or model weights and performs no model inference.
+This validates tools only; it neither produces nor publishes a desktop package.
+
 Updates stay disabled by `env.sh` and `merge_product.js`. A production update
 feed needs a hosting destination and tested platform/version mappings to
 signed, published artifacts, including the separate model-pack behavior.
