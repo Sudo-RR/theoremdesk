@@ -9,6 +9,9 @@ function elfPayload(root) {
    const file = path.join(directory, entry.name);
    // Optional musl prebuilds cannot run in this glibc-targeted package.
    if (/(?:^|[/.\\_-])musl(?:[/.\\_-]|$)/.test(file.slice(root.length))) continue;
+   // Lean's glibc sysroot is compiler input, never a runnable library set.
+   // Patching it would change the ABI of subsequently compiled user programs.
+   if (/[/\\]tools[/\\]lean[/\\]toolchains[/\\][^/\\]+[/\\]lib[/\\]glibc(?:[/\\]|$)/.test(file)) continue;
    if (entry.isDirectory()) { walk(file); continue; }
    if (!entry.isFile() && !entry.isSymbolicLink()) continue;
    const resolved = fs.realpathSync(file);
