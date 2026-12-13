@@ -8,9 +8,12 @@ The current local Windows previews are in the ignored `assets/` directory:
 | `TheoremDeskSetup-x64-1.143.17939.exe` | 1,036,472,445 | `ab41b970824346c7a57d3ef56f321e7d8e1c28b63c379a8a45cd37b63d5d8519` |
 
 Both include the extension built at `77fb2e3`. Both are unsigned. Compilation,
-checksums and the split model pack have been checked; these new installers
-have not been installed or exercised interactively. The earlier per-user
-installation test is recorded separately in `TESTING.md`.
+checksums and the split model pack have been checked. The per-user preview
+has now been silently installed, checked and uninstalled; the all-users test
+is in progress. Interactive setup pages remain untested. Later extension
+fixes and the app-local runtime-cache uninstall rule are not in these assets;
+rebuild before presenting them as current-source previews. `TESTING.md`
+distinguishes original installed-app checks from compiled extension overlays.
 
 ## Rebuilding Windows previews
 

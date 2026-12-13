@@ -31,6 +31,11 @@
 ; TDModelsSizeText, and the models' [UninstallDelete] entries (which use TDModelsDir).
 #include "theoremdesk-models.iss"
 
+[UninstallDelete]
+; Runtime compilation can add cache entries not in setup's original file list.
+; This is inside the app, never the owner's profile or project folders.
+Type: filesandordirs; Name: "{app}\{#VersionedResourcesFolder}\resources\app\node-compile-cache"
+
 ; TDLongestPath: the app's deepest relative file path, for the install-folder check.
 #include "theoremdesk-paths.iss"
 
