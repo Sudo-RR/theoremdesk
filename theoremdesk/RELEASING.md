@@ -9,6 +9,7 @@ Validated current previews are in the ignored `assets/` tree:
 | `TheoremDesk-darwin-arm64-1.143.17939-preview-d9d60e0.dmg` | 2,094,321,273 | `597ccdd50d4aa76a3f19785f7497b691cc5deb5de7fb7cacc47d25a5b8f3f3e5` |
 | `theoremdesk_1.143.17939_amd64.deb` | 1,848,238,118 | `ff0db7db3737b8269d9b04391c292cc64093e6f048280d910260bf72ba174835` |
 | `theoremdesk_1.143.17939-preview-4f70a88_amd64.snap` | 1,795,555,328 | `62b90a84d5c81bf5865bc4d9706db8b4bb9a91d494a9a4e1a7c8b9fea8c8a44b` |
+| `TheoremDesk-x86_64-1.143.17939-preview-6e02566.AppImage` | 1,403,480,568 | `06ee81641580b30d52b5c6b76a313d0b9c6704065a546a1619f66b2f332f89ea` |
 
 Both Windows previews contain frozen runtime `7390cff`: actual installed core
 and model hashes match, six wizard/migration checks and 17 workflow checks pass
@@ -48,6 +49,29 @@ local hash matches `SHA256SUMS`; receipts are in `assets/native-snap-4f70a88/`.
 This is a development-grade unsigned sideloadable preview, not a Snap Store
 publication. No hosted model inference was used. Signing/public release remain
 deferred by the owner's choice to continue unsigned previews.
+
+The same installed snap also passes model-server startup and native Lean
+compilation/execution, without model weights or inference on the hosted runner.
+[Native runtime qualification](https://github.com/Sudo-RR/theoremdesk/actions/runs/49137241582).
+
+The AppImage passes native model-server startup, Lean compilation/execution,
+read-only first launch, all 17 editor checks and incomplete-pack rejection through
+both its mounted launcher and actual extract-and-run runtime.
+[AppImage build and checks](https://github.com/Sudo-RR/theoremdesk/actions/runs/49137502435).
+The downloaded image matches its checksum. A local WSL network namespace then
+passes actual CPU inference with both existing pinned models: 1,024-dimensional
+embeddings and a short chat response. No model download or OS installation;
+weights are hardlinked into isolated account data. Receipts are in
+`assets/native-appimage-6e02566/`. Reproduce locally with `TD_NODE=/path/to/node
+bash theoremdesk/tests/test_appimage_local.sh /path/to/TheoremDesk.AppImage
+/path/to/existing/TheoremDesk-AI` (one command). This is a loader/inference smoke
+check, not a repeat of the complete 54-check drafting suite.
+
+AppImage dependency deployment preserves the official Lean toolchain layout.
+Relocating its shared libraries caused the first read-only Lean check to fail;
+the corrected image passes both startup and native compilation. Earlier NSS,
+optional foreign/musl prebuild, WebKit and compression failures were corrected
+before this preview was accepted.
 
 ## Earlier Windows baselines
 
