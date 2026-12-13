@@ -22,13 +22,17 @@ done < <(node -e 'for(const [name,t] of Object.entries(require(process.argv[1]))
 export APPIMAGE_EXTRACT_AND_RUN=1 ARCH=x86_64 VERSION="$version"
 # Walk the existing ELF payload, including Python, Lean and the AI runtime;
 # copying just Electron's dependencies misses tools and dynamically loaded NSS.
-"$output/build-tools/linuxdeploy" --appdir "$app" --deploy-deps-only "$app" \
-  --library /usr/lib/x86_64-linux-gnu/libnss3.so \
-  --library /usr/lib/x86_64-linux-gnu/libnssutil3.so \
-  --library /usr/lib/x86_64-linux-gnu/libsmime3.so \
-  --library /usr/lib/x86_64-linux-gnu/libsoftokn3.so \
-  --library /usr/lib/x86_64-linux-gnu/libfreebl3.so \
-  --library /usr/lib/x86_64-linux-gnu/libsecret-1.so.0
+libraries=()
+for name in libnss3.so libnssutil3.so libsmime3.so libsoftokn3.so libfreebl3.so libsecret-1.so.0; do
+  library="$(find /usr/lib/x86_64-linux-gnu -name "$name" -print -quit)"
+  test -n "$library"
+  libraries+=(--library "$library")
+done
+node "$td/installer/elf_payload.js" "$app" > "$output/elf-payload.list"
+dependencies=()
+while IFS= read -r -d '' elf; do dependencies+=(--deploy-deps-only "$elf"); done < "$output/elf-payload.list"
+test "${#dependencies[@]}" -gt 0
+"$output/build-tools/linuxdeploy" --appdir "$app" "${dependencies[@]}" "${libraries[@]}"
 # Keep our launcher: do not use linuxdeploy's generated entry point.
 node "$td/installer/prepare_appimage.js" "$app" "$version"
 image="$output/TheoremDesk-x86_64-$version.AppImage"

@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
 const { prepareAppImage } = require('../installer/prepare_appimage');
+const { elfPayload } = require('../installer/elf_payload');
 test('AppImage launcher preserves resources, quoted arguments and separate model import', t => {
  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'td-appimage-')); t.after(() => fs.rmSync(root, { recursive: true, force: true }));
  for (const file of ['theoremdesk','resources/app/product.json','resources/app/resources/linux/code.png']) {
@@ -19,4 +20,14 @@ test('AppImage launcher preserves resources, quoted arguments and separate model
  const models = path.join(root, 'resources/tools/ai/models'); fs.mkdirSync(models, { recursive: true }); fs.writeFileSync(path.join(models, 'model.gguf'), 'preserve');
  assert.throws(() => prepareAppImage(root, 'v1'), /separate/);
  assert.equal(fs.readFileSync(path.join(models, 'model.gguf'), 'utf8'), 'preserve');
+});
+test('dependency scan includes nested ELF libraries and excludes relocatable compiler objects', t => {
+ const root = fs.mkdtempSync(path.join(os.tmpdir(), 'td-elf-')); t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+ const nested = path.join(root, 'resources/tools/python/lib'); fs.mkdirSync(nested, { recursive: true });
+ for (const [name, type] of [['extension.so', 3], ['object.o', 1], ['tool', 2]]) {
+  const bytes = Buffer.alloc(20); Buffer.from([0x7f, 0x45, 0x4c, 0x46, 2, 1]).copy(bytes); bytes.writeUInt16LE(type, 16); bytes.writeUInt16LE(62, 18);
+  fs.writeFileSync(path.join(nested, name), bytes);
+ }
+ fs.writeFileSync(path.join(root, 'script'), '#!/bin/sh\n');
+ assert.deepEqual(elfPayload(root).map(p => path.basename(p)), ['extension.so', 'tool']);
 });
