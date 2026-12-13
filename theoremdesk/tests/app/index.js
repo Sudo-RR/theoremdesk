@@ -22,6 +22,12 @@ exports.run = async function run() {
 		const ext = vscode.extensions.getExtension('theoremdesk.theoremdesk-core');
 		await ext.activate();
 		step('the TheoremDesk extension activates', ext.isActive, ext.packageJSON.version);
+		if (process.env.TD_APP_TEST_MODE === 'wizard-create') {
+			await require('./wizardCreate').run(ext, step);
+			save('finished');
+			if (results.some((s) => !s.ok)) { throw new Error('Wizard creation checks failed. See TD_APP_TEST_OUT.'); }
+			return;
+		}
 		if (process.env.TD_APP_TEST_MODE === 'workflow') {
 			await require('./workflow').run(ext, step);
 			save('finished');
@@ -96,7 +102,7 @@ exports.run = async function run() {
 			step(
 				'wizard: the project is created with its bibliography, Lean and Git',
 				created && created.papers === Math.min(4, found.picked.length) && entries >= created.papers && fs.existsSync(path.join(root, 'lean', 'lakefile.toml')) && fs.existsSync(path.join(root, '.git')),
-				`${((Date.now() - t3) / 1000).toFixed(0)} s: ${created?.files} files, ${created?.papers} papers, ${entries} bib entries (with the template's examples)`,
+				`${((Date.now() - t3) / 1000).toFixed(0)} s: ${created?.files} files, ${created?.papers} papers, ${entries} bib entries (with the template's examples); Git: ${created?.gitError || 'no error reported'}`,
 			);
 			await vscode.window.tabGroups.close(vscode.window.tabGroups.all.flatMap((g) => g.tabs).filter((t) => t.input instanceof vscode.TabInputWebview && /theoremdesk\.wizard/.test(t.input.viewType)));
 		}
@@ -121,6 +127,7 @@ exports.run = async function run() {
 		const root = vscode.workspace.workspaceFolders[0].uri.fsPath;
 		const notes = path.join(root, 'notes.md');
 		const before = fs.readFileSync(notes, 'utf8');
+		const beforeEditor = (await vscode.workspace.openTextDocument(notes)).getText();
 		const asked = [];
 		ext.exports.testing.answerApprovals((question, diffOpen) => {
 			asked.push({ question, diffOpen });
@@ -148,7 +155,7 @@ exports.run = async function run() {
 		await vscode.commands.executeCommand('undo');
 		step(
 			'Undo in the editor reverts the agent edit',
-			after !== before && doc.getText() === before,
+			after !== before && doc.getText() === beforeEditor,
 			`${after === before ? 'nothing was edited, so nothing to undo; ' : ''}${doc.getText().split('\n')[1]}`,
 		);
 		await doc.save();

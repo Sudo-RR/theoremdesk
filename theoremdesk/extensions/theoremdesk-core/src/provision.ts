@@ -7,7 +7,7 @@ import * as os from 'os';
 import * as path from 'path';
 import * as vscode from 'vscode';
 import { bootstrap, BootstrapResult } from './bootstrap';
-import { BundledTools, dataDirectory, findBundledTools } from './tools';
+import { applyToolchainEnvironment, BundledTools, dataDirectory, findBundledTools } from './tools';
 import { bundledLatexRecipe, LatexRecipe, LatexTool } from './latexRecipe';
 
 const nodeFs = {
@@ -91,11 +91,7 @@ function applyEnvironment(context: vscode.ExtensionContext, result: BootstrapRes
 	// Other extensions in this extension host (Lean, LaTeX Workshop, Jupyter)
 	// start their tools from process.env, so this is how they find ours. TheoremDesk
 	// activates first ("*"), before they start anything.
-	process.env.ELAN_HOME = result.elanHome;
-	process.env.PATH = result.env.PATH;
-	if (process.platform === 'win32') {
-		delete process.env.Path;
-	}
+	applyToolchainEnvironment(process.env, { PATH: result.env.PATH, ELAN_HOME: result.elanHome }, process.platform);
 
 	// Integrated terminals get the same.
 	const collection = context.environmentVariableCollection;

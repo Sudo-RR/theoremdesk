@@ -8,18 +8,21 @@ Last updated: 13 December 2026.
 
 | Suite | Last result | Code it ran on | Notes |
 |---|---|---|---|
-| Unit tests | **206 / 206 pass** | Workflow validation fixes | TypeScript compilation also passed |
+| Unit tests | **208 / 208 pass** | Windows environment fix | TypeScript compilation also passed; case-insensitive Windows PATH assignment and POSIX case preservation covered |
 | Hosted CI | **206 / 206 on each OS** | `77fb2e3` | Linux, Windows and macOS; extension compilation plus Python bundle-audit tests passed. [Run](https://github.com/Sudo-RR/theoremdesk/actions/runs/49001349971) |
 | Offline test, Windows | **54 / 54 pass** | Workflow validation (run W11) | Real local models, bundled toolchains and read-only bundle audit; built extension refreshed before the run |
 | Offline test, Linux (WSL) | **54 / 54 pass** | Workflow validation (run L6) | Local CPU model, generated figure and complete body-section compilation; 651 s outline, 428 s figure, 566 s section |
-| In-app test | **10 / 10 pass** | before phase 3's last changes | Only checks that the draft commands are registered; **not run since** |
+| In-app general test | **10 / 10 pass** | Installed per-user app, compiled extension overlay | Real local-model wizard review/search/rating, project creation with Git/Lean/BibTeX, agent reads, reviewed edit and Undo. Original run 8/10: inherited incomplete automation Git config and mixed-EOL test comparison; both test conditions corrected. |
+| In-app saved chat | **2 / 2 pass** | Original installed per-user app | Reopened isolated profile restored nine messages, including both agent questions |
+| In-app wizard creation | **4 / 4 pass** | Compiled extension overlay | Real local Git init and generated manuscript/Lean files, no model/network; reusable child-isolated launcher also passed |
+| Installed per-user workflow | **15 / 15 pass** | Original installer at `77fb2e3` | Real installed Python/LaTeX and editor workflow, synthetic replies. Installed model SHA-256 values match pins; tool bundle unchanged after first launch except allowed Python cache. |
 | In-app phase 4 | **9 / 9 pass** | phase 4 working tree | Deterministic model replies, real bundled LaTeX, diff/apply/undo, declined/stale proposals, author-abstract guard and B4 preservation |
 | In-app Draft panel | **12 / 12 pass** | phase 6 | Includes the phase 4 checks plus initial prerequisites, live progress/concurrency and saved-output state |
 | In-app LaTeX Workshop | **6 / 6 pass** | B11 fix | Real packaged Electron compiler adapter, plain/BibTeX documents, invalid TeX and a workspace recipe override |
 | In-app drafting workflow | **15 / 15 pass** | Workflow validation | Synthetic replies, real Python/LaTeX/editor: approval, unsaved script edits, repair/decline, handoff, undo, resume/rewrite, revtex/Elsevier, author figure-star/subfigures/Unicode |
 | Bundle audit tests | **5 pass, 1 skip Windows; 6 pass WSL** | Workflow validation | Windows symlink creation needs privileges; WSL exercises actual symlinks. The scanner does not follow links and limits diagnostics. |
 | Release packaging tests | **4 / 4 pass** | Release preparation | Real orchestration with a fake compiler, both installer targets; same-size model corruption replaced, bad source rejected, unsafe filenames rejected |
-| Windows preview installers | **Both compiled** | Built extension at `77fb2e3` | User: 1,036,472,870 bytes; all-users: 1,036,472,445 bytes. Unsigned; current installers not installed. Offline model pack hashes verified. All-users compilation succeeded but finalization failed under `set -e`; fixed and recovered without rebuilding. |
+| Windows preview installers | **Both compiled; per-user installed** | Built extension at `77fb2e3` | User: 1,036,472,870 bytes; all-users: 1,036,472,445 bytes. Unsigned. Per-user silent install exit 0, adjacent offline models verified, no reboot; all-users installation pending. All-users compile succeeded but finalization failed under `set -e`; fixed and recovered without rebuilding. |
 | Local conclusion | **Passed**, 193 words, 78 s | B7 fix | Three paragraphs on first attempt; compiled with one small overfull box (1.56 pt) |
 | Local complete small manuscript | **Compiled with new figure and abstract** | Lean-negation fix | Three generated sections, supplied four-point series, no notebooks. Resumed saved outputs after harness failures; final abstract/compile continuation 79 s, no Lean review flag or abstract changes. Five conservative proof-discussion flags remain. Not a clean one-shot run or a full research-paper quality assessment. |
 | Local phase 4 smoke | **Passed, 3 rounds** | phase 4 working tree | Qwen3.5-9B on Intel Vulkan; two candidates kept, third rejected; 13 min 5 s |
@@ -195,6 +198,10 @@ The complete local smoke first failed its blanket proof-warning assertion even t
 Run `tests/full_draft_local.js <extension out> <resources>` with Node. `TD_FULL_DRAFT_RESUME` may point only at this harness's temporary project to reuse its saved outputs.
 
 ### Earlier checklist
+
+The installed-app general run initially failed Git creation because a GUI child inherited `GIT_CONFIG_COUNT` but lost an empty credential configuration value from the automation launcher. Bundled Git works; a clean child environment fixes that test condition. `tests/run_app.ps1` isolates only the test child from these launcher variables and leaves the caller's environment unchanged. The Undo assertion now compares the original editor text rather than mixed-EOL file bytes. Separately, the Windows process environment aliases `Path` and `PATH`; the production provisioning code now removes old spellings before assigning the new value, with two additional unit tests. The successful general rerun used that compiled extension overlaid on the installed app, so it does not imply the existing installer contains the later source fixes.
+
+Windows app tests can be launched with `./theoremdesk/tests/run_app.ps1 -AppRoot <built-or-installed-app> -Mode workflow`. Other modes include `general`, `wizard-create`, `refinement`, `latex`, and `restore`. The launcher reports a temporary TestRoot and results path. Use that TestRoot with `-Mode restore -TestRoot <root>` after a general test. Do not run real-model suites concurrently.
 
 In rough order of importance:
 

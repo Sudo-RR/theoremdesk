@@ -38,6 +38,17 @@ export function exe(platform: NodeJS.Platform, name: string): string {
 	return platform === 'win32' ? `${name}.exe` : name;
 }
 
+/** Windows process.env aliases Path and PATH: delete old spellings before assigning. */
+export function applyToolchainEnvironment(env: NodeJS.ProcessEnv, values: { PATH?: string; ELAN_HOME: string }, platform: NodeJS.Platform): void {
+	if (platform === 'win32') {
+		for (const key of Object.keys(env)) {
+			if (key.toLowerCase() === 'path') { delete env[key]; }
+		}
+	}
+	env.PATH = values.PATH;
+	env.ELAN_HOME = values.ELAN_HOME;
+}
+
 /** The bundled tools for an app whose `vscode.env.appRoot` is `appRoot`, if any. */
 export function findBundledTools(appRoot: string, platform: NodeJS.Platform, fs: Fs): BundledTools | undefined {
 	const root = path.join(appRoot, '..', 'tools');

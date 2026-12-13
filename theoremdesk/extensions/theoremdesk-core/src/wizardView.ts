@@ -300,6 +300,7 @@ export class StartupWizard {
 			},
 			target,
 		);
+		let gitError: string | undefined;
 		if (m.choices.git) {
 			this.progress('Starting a Git repository...');
 			// The bundled Git (Windows), else the system's.
@@ -307,6 +308,7 @@ export class StartupWizard {
 			const git = bundled?.gitBin ? path.join(bundled.gitBin, process.platform === 'win32' ? 'git.exe' : 'git') : 'git';
 			const failed = await new Promise<string | undefined>((resolve) => execFile(git, ['init', '-q'], { cwd: target, windowsHide: true }, (error, _out, stderr) => resolve(error ? stderr.trim() || error.message : undefined)));
 			if (failed) {
+				gitError = failed;
 				void vscode.window.showWarningMessage(`The project was created, but Git couldn't start a repository in it: ${failed}`);
 			}
 		}
@@ -318,7 +320,7 @@ export class StartupWizard {
 			library: m.addToLibrary ? papers : [],
 		};
 		await this.context.globalState.update(PENDING_WIZARD, pending);
-		this.post({ type: 'created', folder: target, files: written.files.length, papers: written.keys.length });
+		this.post({ type: 'created', folder: target, files: written.files.length, papers: written.keys.length, gitError });
 		if (!this.testing) {
 			await vscode.commands.executeCommand('vscode.openFolder', vscode.Uri.file(target), m.openIn === 'new');
 		}

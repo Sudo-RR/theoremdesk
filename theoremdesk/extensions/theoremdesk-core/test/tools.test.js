@@ -4,7 +4,30 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 const test = require('node:test');
 
-const { findBundledTools, hasDefaultToolchain, pathAdditions, prependPath, toolchainDirName } = require('../out/tools');
+const { applyToolchainEnvironment, findBundledTools, hasDefaultToolchain, pathAdditions, prependPath, toolchainDirName } = require('../out/tools');
+
+test('applying tools preserves PATH on a case-insensitive Windows environment', () => {
+	const storage = { PATH: 'original', HOME: 'keep' };
+	const env = new Proxy(storage, {
+		get: (target, key) => target[typeof key === 'string' ? key.toUpperCase() : key],
+		set: (target, key, value) => { target[key.toUpperCase()] = value; return true; },
+		deleteProperty: (target, key) => { delete target[key.toUpperCase()]; return true; },
+	});
+	applyToolchainEnvironment(env, { PATH: 'bundled;original', ELAN_HOME: 'writable-elan' }, 'win32');
+	assert.equal(env.Path, 'bundled;original');
+	assert.equal(env.ELAN_HOME, 'writable-elan');
+	assert.equal(env.HOME, 'keep');
+});
+
+test('Windows aliases are consolidated; POSIX differently cased variables remain independent', () => {
+	const win = { Path: 'old', PATH: 'duplicate', pAtH: 'other', KEEP: 'yes' };
+	applyToolchainEnvironment(win, { PATH: 'new', ELAN_HOME: 'elan' }, 'win32');
+	assert.deepEqual(win, { PATH: 'new', KEEP: 'yes', ELAN_HOME: 'elan' });
+	const linux = { PATH: 'old', Path: 'independent' };
+	applyToolchainEnvironment(linux, { PATH: 'new', ELAN_HOME: 'elan' }, 'linux');
+	assert.equal(linux.Path, 'independent');
+	assert.equal(linux.PATH, 'new');
+});
 
 function fakeFs(files, dirs = {}) {
 	return {
