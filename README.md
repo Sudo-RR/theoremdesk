@@ -1,3 +1,20 @@
+# TheoremDesk
+
+A mathematics and physics workspace built on the VSCodium editor, with Lean, LaTeX, scientific Python and local AI.
+
+Create research projects, work with papers and notes, generate figures, and draft manuscripts through stages you can review and resume. Edits and generated claims remain available for author review. The bundled toolchains and checksum-pinned AI models support offline work.
+
+- [Using TheoremDesk](theoremdesk/README.md) — setup, projects and drafting.
+- [Preview builds and packaging](theoremdesk/RELEASING.md) — artifact hashes, build commands and platform limits.
+- [Validation and remaining work](theoremdesk/TESTING.md) — actual test results and release gaps.
+
+Current packages are unsigned previews. AI weights are a separate verified pack; hosted build checks perform no model inference. Public release hosting, signing and production updates are deferred, and automatic updates remain disabled.
+
+The editor build retains its upstream sources and licenses. The reference below describes upstream VSCodium; its download links and installation commands do not install TheoremDesk.
+
+<details>
+<summary>Archived upstream VSCodium documentation</summary>
+
 <div id="vscodium-logo" align="center">
    <br />
    <img src="./icons/stable/codium_cnl.svg" alt="VSCodium Logo" width="200"/>
@@ -219,3 +236,5 @@ The minimal version is limited by the core component Electron, you may want to c
 ## <a id="license"></a>License
 
 [MIT](https://github.com/VSCodium/vscodium/blob/master/LICENSE)
+
+</details>
