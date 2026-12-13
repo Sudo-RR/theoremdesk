@@ -93,7 +93,7 @@ function installElan(tools: BundledTools, elanHome: string, force: boolean, repa
 }
 
 /** Link (or, failing that, copy) each bundled toolchain into the elan home. */
-function installToolchains(tools: BundledTools, elanHome: string, force: boolean, log: (m: string) => void, repaired: string[]): void {
+async function installToolchains(tools: BundledTools, elanHome: string, force: boolean, log: (m: string) => void, repaired: string[]): Promise<void> {
 	const toolchainsDir = path.join(elanHome, 'toolchains');
 	fs.mkdirSync(toolchainsDir, { recursive: true });
 	for (const toolchain of tools.toolchains) {
@@ -103,11 +103,21 @@ function installToolchains(tools: BundledTools, elanHome: string, force: boolean
 		if (!force && healthy && (!linked || samePath(target, toolchain.dir))) {
 			continue; // linked to this bundle, or a real folder (copied, or installed by elan)
 		}
-		if (linked || fs.existsSync(target)) {
+		if (linked) {
+			fs.unlinkSync(target);
+		} else if (fs.existsSync(target)) {
 			fs.rmSync(target, { recursive: true, force: true });
 		}
 		try {
-			fs.symlinkSync(toolchain.dir, target, 'junction');
+			if (process.platform === 'win32' && process.versions.electron) {
+				// Junction creation can terminate Electron's utility extension host.
+				// The same call works in its Node mode; keep it out of the IDE process.
+				const helper = path.join(__dirname, '..', 'scripts', 'link_toolchain.js');
+				const result = await run(process.execPath, [helper, toolchain.dir, target], { ...process.env, ELECTRON_RUN_AS_NODE: '1' });
+				if (!result.ok) { throw new Error(result.output || 'The junction helper failed.'); }
+			} else {
+				fs.symlinkSync(toolchain.dir, target, 'junction');
+			}
 			repaired.push(`linked ${toolchain.name}`);
 		} catch (error) {
 			log(`Couldn't link ${toolchain.name} (${(error as Error).message}); copying it instead.`);
@@ -195,7 +205,7 @@ export async function bootstrap(tools: BundledTools, options: BootstrapOptions):
 
 	const prepare = async (force: boolean) => {
 		installElan(tools, elanHome, force, repaired);
-		installToolchains(tools, elanHome, force, log, repaired);
+		await installToolchains(tools, elanHome, force, log, repaired);
 		await setDefaultToolchain(tools, elanHome, env, platform);
 	};
 

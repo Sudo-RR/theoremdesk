@@ -9,8 +9,9 @@ The current local Windows previews are in the ignored `assets/` directory:
 
 Both include the extension built at `77fb2e3`. Both are unsigned. Compilation,
 checksums and the split model pack have been checked. The per-user preview
-has now been silently installed, checked and uninstalled; the all-users test
-is in progress. Interactive setup pages remain untested. Later extension
+has now been silently installed, checked and uninstalled; the all-users preview
+has also installed successfully and passed its workflow after shared-cache repair.
+Its full offline suite is still running. Interactive setup pages remain untested. Later extension
 fixes and the app-local runtime-cache uninstall rule are not in these assets;
 rebuild before presenting them as current-source previews. `TESTING.md`
 distinguishes original installed-app checks from compiled extension overlays.
@@ -22,6 +23,11 @@ After a complete app build, run in Git Bash:
 ```bash
 bash theoremdesk/build_installer.sh both
 ```
+
+To keep baseline artifacts distinct from current-source previews, set
+`TD_INSTALLER_VERSION` to a portable filename label such as
+`1.143.17939-preview-<commit>`. This changes artifact filenames only; the
+embedded application version still comes from the pinned app build.
 
 The `user` and `system` arguments build one target. Building does not install
 either package. The offline pack stays in `assets/TheoremDesk-AI` alongside

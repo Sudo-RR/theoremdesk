@@ -28,9 +28,15 @@ test('both installer targets reach finalization under errexit', (t) => {
 	const posixPath = (file) => file.replace(/\\/g, '/').replace(/^([a-z]):/i, (_, drive) => '/' + drive.toLowerCase());
 	const bin = posixPath(path.join(root, 'bin'));
 	const nodeBin = posixPath(path.dirname(process.execPath));
-	const result = spawnSync(bash, ['--noprofile', '--norc', '-c', 'export PATH="$TD_FIXTURE_BIN:$TD_NODE_BIN:$PATH"; bash theoremdesk/build_installer.sh both'], { cwd: root, encoding: 'utf8', env: { ...process.env, TD_FIXTURE_BIN: bin, TD_NODE_BIN: nodeBin } });
+	const run = (version = '') => spawnSync(bash, ['--noprofile', '--norc', '-c', 'export PATH="$TD_FIXTURE_BIN:$TD_NODE_BIN:$PATH"; bash theoremdesk/build_installer.sh both'], { cwd: root, encoding: 'utf8', env: { ...process.env, TD_FIXTURE_BIN: bin, TD_NODE_BIN: nodeBin, TD_INSTALLER_VERSION: version } });
+	const result = run();
 	assert.equal(result.status, 0, result.stdout + result.stderr);
 	assert.equal(fs.readFileSync(path.join(root, 'assets/TheoremDeskUserSetup-x64-test.exe'), 'utf8'), 'user');
 	assert.equal(fs.readFileSync(path.join(root, 'assets/TheoremDeskSetup-x64-test.exe'), 'utf8'), 'system');
 	assert.ok(fs.existsSync(path.join(root, 'assets/TheoremDesk-AI/SHA256SUMS')));
+	const labelled = run('test-preview-abc123');
+	assert.equal(labelled.status, 0, labelled.stdout + labelled.stderr);
+	assert.equal(fs.readFileSync(path.join(root, 'assets/TheoremDeskSetup-x64-test-preview-abc123.exe'), 'utf8'), 'system');
+	assert.equal(fs.readFileSync(path.join(root, 'assets/TheoremDeskUserSetup-x64-test-preview-abc123.exe'), 'utf8'), 'user');
+	assert.equal(run('../escape').status, 2);
 });

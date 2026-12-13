@@ -24,7 +24,11 @@ case "${TARGETS}" in
 esac
 . theoremdesk/env.sh
 [[ -f theoremdesk/build.env ]] && . theoremdesk/build.env
-VERSION="${RELEASE_VERSION:-dev}"
+VERSION="${TD_INSTALLER_VERSION:-${RELEASE_VERSION:-dev}}"
+if [[ ! "${VERSION}" =~ ^[A-Za-z0-9][A-Za-z0-9._+-]*$ ]]; then
+  echo 'TheoremDesk: installer filename version must be a portable label, without path separators' >&2
+  exit 2
+fi
 
 [[ -d VSCode-win32-x64 ]] || { echo "TheoremDesk: build first (bash theoremdesk/build.sh)" >&2; exit 1; }
 
