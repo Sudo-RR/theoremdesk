@@ -5,13 +5,13 @@ on:
       format:
         type: choice
         required: true
-        options: [appimage]
+        options: [appimage, snap]
 permissions:
   contents: read
   actions: read
 jobs:
   package:
-    runs-on: ubuntu-22.04
+    runs-on: ${{ inputs.format == 'snap' && 'ubuntu-24.04' || 'ubuntu-22.04' }}
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -24,7 +24,12 @@ jobs:
         run: |
           sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
           sudo apt-get update -y
-          sudo apt-get install -y patchelf file desktop-file-utils squashfs-tools libgtk-3-0 libnss3 libsecret-1-0 libasound2 libgbm1 libxss1 libxkbfile1 libgomp1 xvfb git
+          audio=libasound2; gtk=libgtk-3-0
+          if [[ "${{ inputs.format }}" == snap ]]; then audio=libasound2t64; gtk=libgtk-3-0t64; fi
+          sudo apt-get install -y patchelf file desktop-file-utils squashfs-tools "$gtk" libnss3 libsecret-1-0 "$audio" libgbm1 libxss1 libxkbfile1 libgomp1 xvfb git
+      - name: Prepare Snapcraft only on the disposable Ubuntu 24.04 runner
+        if: inputs.format == 'snap'
+        run: sudo snap install snapcraft --classic --channel=8.x/stable
       - name: Retrieve the already validated native Debian payload
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
@@ -42,8 +47,10 @@ jobs:
           test -z "$(find "$RUNNER_TEMP/AppDir" -iname '*.gguf' -print -quit)"
           node theoremdesk/installer/prepare_native.js "$RUNNER_TEMP/AppDir/resources" linux-x64 "$RUNNER_TEMP/AppDir"
       - name: Build the AppImage with pinned tools and runtime
+        if: inputs.format == 'appimage'
         run: bash theoremdesk/installer/build_appimage.sh "$RUNNER_TEMP/AppDir" "$RUNNER_TEMP/output" "1.143.17939-preview-${GITHUB_SHA:0:7}"
       - name: Check actual read-only AppImage tools and editor workflow
+        if: inputs.format == 'appimage'
         env:
           TD_APP_TEST_XVFB: '1'
           TD_APP_TEST_NO_SANDBOX: '1'
@@ -70,11 +77,44 @@ jobs:
           # Exercise the runtime's FUSE-independent extraction/entry-point route too.
           if "$image" --appimage-extract-and-run --theoremdesk-install-ai "$RUNNER_TEMP/incomplete-pack"; then echo 'Runtime accepted incomplete model pack' >&2; exit 1; fi
           printf '%s\n' 'Read-only AppImage first launch, 17 editor checks and actual runtime model-pack rejection passed. No model inference or publication.' > "$RUNNER_TEMP/output/VALIDATION.txt"
+      - name: Build the classic snap preview with separate models
+        if: inputs.format == 'snap'
+        run: bash theoremdesk/installer/build_snap.sh "$RUNNER_TEMP/AppDir" "$RUNNER_TEMP/output" "1.143.17939-preview-${GITHUB_SHA:0:7}"
+      - name: Install and validate the actual snap, then remove it
+        if: inputs.format == 'snap'
+        env:
+          TD_APP_TEST_XVFB: '1'
+          TD_APP_TEST_NO_SANDBOX: '1'
+          TD_APP_TEST_OUT: ${{ runner.temp }}/output/snap-workflow.json
+          HTTP_PROXY: http://127.0.0.1:9
+          HTTPS_PROXY: http://127.0.0.1:9
+          ALL_PROXY: http://127.0.0.1:9
+          NO_PROXY: 127.0.0.1,localhost
+        run: |
+          package="$(find "$RUNNER_TEMP/output" -maxdepth 1 -name '*.snap')"
+          sudo snap install "$package" --dangerous --classic
+          trap 'sudo snap remove theoremdesk || true' EXIT
+          app=/snap/theoremdesk/current/usr/lib/theoremdesk
+          test -x "$app/theoremdesk"
+          if touch "$app/readonly-must-fail" 2>/dev/null; then echo 'Snap mount is writable' >&2; exit 1; fi
+          node theoremdesk/tests/first_launch.js "$app/resources/app/extensions/theoremdesk.theoremdesk-core/out" "$app/resources" "$RUNNER_TEMP/snap-tool-data"
+          TD_APP_TEST_BINARY=/snap/bin/theoremdesk timeout 10m bash theoremdesk/tests/run_app.sh "$app" workflow
+          node -e 'const r=require(process.argv[1]);if(r.stage!=="finished"||r.steps.length<17||r.steps.some(s=>!s.ok))throw Error("Installed snap editor workflow failed")' "$TD_APP_TEST_OUT"
+          mkdir -p "$RUNNER_TEMP/incomplete-pack"
+          if /snap/bin/theoremdesk --theoremdesk-install-ai "$RUNNER_TEMP/incomplete-pack"; then echo 'Accepted incomplete model pack' >&2; exit 1; fi
+          mkdir -p "$HOME/.local/share/theoremdesk/models"
+          echo 'preserve account models and research' > "$HOME/.local/share/theoremdesk/models/preview-uninstall-sentinel.txt"
+          sudo snap remove theoremdesk
+          trap - EXIT
+          test ! -e /snap/theoremdesk/current
+          grep -q 'preserve account models and research' "$HOME/.local/share/theoremdesk/models/preview-uninstall-sentinel.txt"
+          printf '%s\n' 'Installed read-only classic snap first launch, 17 editor checks, model-pack rejection and uninstall/user-data preservation passed. No model inference or publication.' > "$RUNNER_TEMP/output/VALIDATION.txt"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: theoremdesk-appimage-${{ github.sha }}
+          name: theoremdesk-${{ inputs.format }}-${{ github.sha }}
           path: |
             ${{ runner.temp }}/output/*.AppImage
+            ${{ runner.temp }}/output/*.snap
             ${{ runner.temp }}/output/SHA256SUMS
             ${{ runner.temp }}/output/*.json
             ${{ runner.temp }}/output/VALIDATION.txt

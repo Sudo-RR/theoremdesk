@@ -140,6 +140,18 @@ The native build checks tools and the editor workflow from an actual read-only
 SquashFS mount, plus the runtime's FUSE-independent extraction route. Builds
 are previews, with no model inference or public publication on hosted runners.
 
+The same workflow's `snap` choice builds on disposable Ubuntu 24.04 using
+Snapcraft 8.x, `core24`, classic confinement and development grade. The recipe
+stages its desktop dependencies and Git and patches native ELF interpreter paths
+for the snap base. Normal launch preserves sandbox flags and the existing
+account's data location. AI import uses
+`theoremdesk --theoremdesk-install-ai /path/to/TheoremDesk-AI`.
+Classic Snap Store publication needs a separate review; this workflow builds
+unsigned sideloadable previews only. It tests actual installation with
+`--dangerous --classic`, read-only tools/editor behavior and removal with user
+data preservation on the hosted runner. `build_snap.sh` refuses to run on a
+workstation because its build mode can install OS dependencies.
+
 The older WSL fixture contains only `resources`. A complete branded Linux
 desktop app and corrected DEB/RPM packages pass native editor/template and
 installed lifecycle checks. The downloaded DEB passes local offline-model QA.
