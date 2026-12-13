@@ -100,9 +100,33 @@ and a macOS build runner. No signing secrets were configured in this repository
 when checked. Signing changes each artifact's hash; regenerate checksums after
 signing. Never label a successfully compiled package as signed or installed.
 
-The Windows MSI needs WiX and its packaging-specific model split. WiX is not
-installed on the current machine. Do not run the upstream MSI builder as-is:
-its product identifiers and branding still belong to VSCodium.
+The Windows MSI has an independent TheoremDesk recipe; do not run the upstream
+VSCodium MSI builder. Use portable WiX 3.14.1 (`wix3141rtm`,
+`wix314-binaries.zip`, SHA-256
+`6ac824e1642d6f7277d0ed7ea09411a508f6116ba6fae0aa5f2c7daa2ff43d31`),
+extracted into an ignored build directory. No compiler installation is needed.
+
+```powershell
+./theoremdesk/installer/build_msi.ps1 -AppRoot ./VSCode-win32-x64 `
+  -WixDirectory ./assets/wix314 -OutputDirectory ./assets/msi-preview
+```
+
+Distribute the MSI **and every adjacent `td*.cab` file** together. The package
+installs for all users into `Program Files/TheoremDesk MSI`, with independent
+MSI product registration and upgrade identity. It can coexist with the EXE
+installer. Reproducible Python bytecode, source maps and AI weights are excluded;
+Python sources and Lean libraries remain. Its file sequence columns use WiX's
+large-package schema; external cabinets avoid the embedded-MSI size limit.
+MSI uninstall removes its owned installation directory and generated caches,
+preserving account data, models and research outside that directory.
+
+Run the installed `Install-AI.ps1 /path/to/TheoremDesk-AI` as the intended user
+to import the separate checksum-pinned models using the bundled runtime.
+MSI setup performs no model downloads or inference and does not change PATH,
+file associations, other editor registrations or update feeds. The manual/CI
+`TheoremDesk MSI lifecycle` workflow tests real MSI install, major upgrade,
+downgrade rejection and cleanup using a tiny fixture on a disposable runner;
+it does not install anything on the owner's machine.
 
 The older WSL fixture contains only `resources`. A complete branded Linux
 desktop app and corrected DEB/RPM packages pass native editor/template and

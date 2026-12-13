@@ -1,0 +1,38 @@
+name: TheoremDesk MSI lifecycle
+on:
+  workflow_dispatch:
+  push:
+    branches: [master]
+    paths:
+      - 'theoremdesk/installer/*msi*'
+      - 'theoremdesk/tests/msi*'
+      - '.github/workflows/theoremdesk-msi-check.yml'
+permissions:
+  contents: read
+jobs:
+  lifecycle:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: '.nvmrc'
+      - name: Download pinned portable WiX without installing it
+        shell: pwsh
+        run: |
+          $archive = Join-Path $env:RUNNER_TEMP 'wix314-binaries.zip'
+          Invoke-WebRequest 'https://github.com/wixtoolset/wix3/releases/download/wix3141rtm/wix314-binaries.zip' -OutFile $archive
+          if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne '6AC824E1642D6F7277D0ED7EA09411A508F6116BA6FAE0AA5F2C7DAA2FF43D31') { throw 'WiX archive checksum mismatch' }
+          Expand-Archive -LiteralPath $archive -DestinationPath "$env:RUNNER_TEMP/wix314"
+      - name: Validate real MSI installation and cleanup with a tiny fixture
+        shell: pwsh
+        run: ./theoremdesk/tests/msi_lifecycle.ps1 -WixDirectory "$env:RUNNER_TEMP/wix314"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: always()
+        with:
+          name: theoremdesk-msi-lifecycle-${{ github.sha }}
+          path: ${{ runner.temp }}/td-msi-fixture-*/**/*.log
+          retention-days: 3
