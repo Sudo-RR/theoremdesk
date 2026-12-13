@@ -44,6 +44,6 @@ LD_LIBRARY_PATH="$lookup${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" "$output/build-to
 # Keep our launcher: do not use linuxdeploy's generated entry point.
 node "$td/installer/prepare_appimage.js" "$app" "$version"
 image="$output/TheoremDesk-x86_64-$version.AppImage"
-"$output/build-tools/appimagetool" --runtime-file "$output/build-tools/runtime" --comp gzip "$app" "$image"
+"$output/build-tools/appimagetool" --runtime-file "$output/build-tools/runtime" --comp zstd "$app" "$image"
 chmod +x "$image"
 (cd "$output" && sha256sum "$(basename "$image")" > SHA256SUMS)
