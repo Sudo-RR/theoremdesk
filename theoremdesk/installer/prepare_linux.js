@@ -2,6 +2,32 @@ const fs = require('node:fs');
 const path = require('node:path');
 const project = 'https://github.com/Sudo-RR/theoremdesk';
 
+function dependencies(value) {
+	const entries = value.split(',').map(v => v.trim()).filter(Boolean);
+	// Verified from the pinned llama.cpp ELF version requirements, which the
+	// upstream editor-only dependency scanner does not inspect.
+	for (const [name, floor] of [['libc6', '2.34'], ['libstdc++6', '12']]) {
+		const escape = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+		const match = new RegExp('^' + escape + '(?:\\s*\\(>=\\s*([0-9.]+)\\))?$');
+		let minimum = floor;
+		for (let i = entries.length - 1; i >= 0; i--) {
+			const found = match.exec(entries[i]);
+			if (!found) { continue; }
+			if (found[1]) {
+				const a = found[1].split('.').map(Number), b = minimum.split('.').map(Number);
+				for (let n = 0; n < Math.max(a.length, b.length); n++) {
+					if ((a[n] || 0) > (b[n] || 0)) { minimum = found[1]; break; }
+					if ((a[n] || 0) < (b[n] || 0)) { break; }
+				}
+			}
+			entries.splice(i, 1);
+		}
+		entries.push(name + ' (>= ' + minimum + ')');
+	}
+	if (!entries.some(v => /^git(?:\s|$)/.test(v))) { entries.push('git'); }
+	return entries.join(', ');
+}
+
 function control(text) {
 	for (const field of ['Package', 'Depends', 'Maintainer', 'Homepage', 'Description']) {
 		if (!new RegExp('^' + field + ':', 'm').test(text)) { throw new Error('Missing Debian field: ' + field); }
@@ -10,7 +36,7 @@ function control(text) {
 		.replace(/^Homepage:.*$/m, 'Homepage: ' + project)
 		.replace(/^Description:[^\n]*(?:\n[ \t].*)*/m, 'Description: Mathematics and physics workspace\n Lean, LaTeX, Python and local AI for mathematical and physical research.')
 		.replace(/^(?:Provides|Conflicts|Replaces): visual-studio-[^\n]*\n/gm, '');
-	text = text.replace(/^Depends:([^\n]*)/m, (line, deps) => /(^|,)\s*git\s*(?:\(|,|$)/.test(deps) ? line : line + ', git');
+	text = text.replace(/^Depends:([^\n]*)/m, (_, deps) => 'Depends: ' + dependencies(deps));
 	return text;
 }
 
@@ -37,7 +63,11 @@ function prepareLinux(source) {
 		.replace(/^Vendor:.*$/m, 'Vendor: TheoremDesk')
 		.replace(/^Packager:.*$/m, 'Packager: TheoremDesk contributors')
 		.replace(/^URL:.*$/m, 'URL: ' + project)
-		.replace(/^Requires:.*$/m, line => /,\s*git(?:\s|,|$)/.test(line) ? line : line + ', git')
+		.replace(/^Requires:([^\n]*)$/m, (_, value) => {
+			const entries = value.split(',').map(v => v.trim());
+			for (const item of ['git', 'libc.so.6(GLIBC_2.34)(64bit)', 'libstdc++.so.6(GLIBCXX_3.4.30)(64bit)']) { if (!entries.includes(item)) { entries.push(item); } }
+			return 'Requires: ' + entries.join(', ');
+		})
 		.replace(/%description\n[\s\S]*?(?=\n%)/, '%description\nLean, LaTeX, Python and local AI for mathematical and physical research.\n')
 		.replace(/^%post\n[\s\S]*\n%files/m, `%post
 update-desktop-database >/dev/null 2>&1 || :

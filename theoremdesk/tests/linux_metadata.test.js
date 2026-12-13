@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
 const cp = require('node:child_process');
-const { prepareLinux, prepareDeb } = require('../installer/prepare_linux');
+const { control: rewriteControl, prepareLinux, prepareDeb } = require('../installer/prepare_linux');
 
 const control = 'Package: @@NAME@@\nVersion: 1.143.17939\nDepends: libc6 (>= 2.28)\nMaintainer: Microsoft Corporation <vscode-linux@microsoft.com>\nHomepage: https://code.visualstudio.com/\nProvides: visual-studio-@@NAME@@\nDescription: Code editing\n Visual Studio Code description.\n';
 const spec = 'Name: @@NAME@@\nSummary: Code editing\nVendor: Microsoft\nPackager: Microsoft\nURL: https://code.visualstudio.com\nRequires: libc\n%description\nVisual Studio Code.\n%define _build_id_links none\n%install\nmkdir example\n%post\nvscode_copilot_link install\n# Microsoft repository\n%postun\nvscode_copilot_link remove\n%files\n%{_datadir}/%{name}\n';
@@ -20,7 +20,10 @@ test('Linux source packaging owns its metadata and excludes foreign repository a
 	const c = path.join(linux, 'debian/control.template'), s = path.join(linux, 'rpm/code.spec.template');
 	fs.writeFileSync(c, control); fs.writeFileSync(s, spec);
 	prepareLinux(root);
-	assert.match(fs.readFileSync(c, 'utf8'), /Depends: libc6 \(>= 2.28\), git/);
+	assert.match(fs.readFileSync(c, 'utf8'), /libc6 \(>= 2.34\), libstdc\+\+6 \(>= 12\), git/);
+	const stronger = rewriteControl(control.replace('libc6 (>= 2.28)', 'libc6 (>= 2.39), libstdc++6 (>= 14)'));
+	assert.match(stronger, /libc6 \(>= 2.39\), libstdc\+\+6 \(>= 14\)/);
+	assert.equal((stronger.match(/libc6 /g) || []).length, 1);
 	assert.doesNotMatch(fs.readFileSync(c, 'utf8'), /Microsoft|Visual Studio|visual-studio/);
 	assert.match(fs.readFileSync(s, 'utf8'), /Vendor: TheoremDesk/);
 	assert.doesNotMatch(fs.readFileSync(s, 'utf8'), /Microsoft|vscode_copilot|https:\/\/code\./);
