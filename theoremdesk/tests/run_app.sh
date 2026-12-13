@@ -12,6 +12,7 @@ else
   binary="$app/theoremdesk"
   resources="$app/resources"
 fi
+if [[ -n "${TD_APP_TEST_BINARY:-}" ]]; then binary="$TD_APP_TEST_BINARY"; fi
 test -x "$binary"
 test -f "$resources/app/extensions/theoremdesk.theoremdesk-core/package.json"
 root="$( mktemp -d "${TMPDIR:-/tmp}/td-native-app-XXXXXX" )"

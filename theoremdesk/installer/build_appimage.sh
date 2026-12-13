@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# Run on Linux x64 with curl, Node, patchelf, file and desktop-file-utils.
+# Input is a disposable staging directory: linuxdeploy adjusts ELF rpaths.
+set -euo pipefail
+[[ "$(uname -sm)" == 'Linux x86_64' ]] || { echo 'Linux x64 is required' >&2; exit 2; }
+app="$(realpath "${1:?pass a disposable complete app directory}")"
+output="$(realpath -m "${2:?pass an output directory}")"
+version="${3:?pass a portable version label}"
+td="$(cd "$(dirname "$0")/.." && pwd)"
+[[ "$output/" != "$app/"* ]] || { echo 'Output must be outside the app' >&2; exit 2; }
+mkdir -p "$output/build-tools"
+node "$td/installer/prepare_appimage.js" "$app" "$version"
+while IFS=' ' read -r name sha url; do
+  target="$output/build-tools/$name"
+  if ! printf '%s  %s\n' "$sha" "$target" | sha256sum --check --status; then
+    curl --fail --location --retry 3 "$url" -o "$target.part"
+    printf '%s  %s\n' "$sha" "$target.part" | sha256sum --check
+    mv "$target.part" "$target"
+  fi
+  chmod +x "$target"
+done < <(node -e 'for(const [name,t] of Object.entries(require(process.argv[1])))console.log(name,t.sha256,t.url)' "$td/installer/appimage-tools.json")
+export APPIMAGE_EXTRACT_AND_RUN=1 ARCH=x86_64 VERSION="$version"
+# Walk the existing ELF payload, including Python, Lean and the AI runtime;
+# copying just Electron's dependencies misses tools and dynamically loaded NSS.
+"$output/build-tools/linuxdeploy" --appdir "$app" --deploy-deps-only "$app" \
+  --library /usr/lib/x86_64-linux-gnu/libnss3.so \
+  --library /usr/lib/x86_64-linux-gnu/libnssutil3.so \
+  --library /usr/lib/x86_64-linux-gnu/libsmime3.so \
+  --library /usr/lib/x86_64-linux-gnu/libsoftokn3.so \
+  --library /usr/lib/x86_64-linux-gnu/libfreebl3.so \
+  --library /usr/lib/x86_64-linux-gnu/libsecret-1.so.0
+# Keep our launcher: do not use linuxdeploy's generated entry point.
+node "$td/installer/prepare_appimage.js" "$app" "$version"
+image="$output/TheoremDesk-x86_64-$version.AppImage"
+"$output/build-tools/appimagetool" --runtime-file "$output/build-tools/runtime" --comp gzip "$app" "$image"
+chmod +x "$image"
+(cd "$output" && sha256sum "$(basename "$image")" > SHA256SUMS)

@@ -128,6 +128,18 @@ file associations, other editor registrations or update feeds. The manual/CI
 downgrade rejection and cleanup using a tiny fixture on a disposable runner;
 it does not install anything on the owner's machine.
 
+The `TheoremDesk Linux formats` workflow repackages the checksum-pinned native
+DEB from build `49118806979`. The AppImage uses separately pinned linuxdeploy,
+appimagetool and type-2 runtime hashes in `installer/appimage-tools.json`.
+Dependency deployment keeps Electron beside its resources and scans the bundled
+tools as well. It embeds no inherited updater or AI weights. Invoke
+`./TheoremDesk-*.AppImage --theoremdesk-install-ai /path/to/TheoremDesk-AI`
+to import the verified offline models for the current account. Normal launch
+preserves command-line arguments and Electron's default sandbox behavior.
+The native build checks tools and the editor workflow from an actual read-only
+SquashFS mount, plus the runtime's FUSE-independent extraction route. Builds
+are previews, with no model inference or public publication on hosted runners.
+
 The older WSL fixture contains only `resources`. A complete branded Linux
 desktop app and corrected DEB/RPM packages pass native editor/template and
 installed lifecycle checks. The downloaded DEB passes local offline-model QA.

@@ -1,0 +1,82 @@
+name: TheoremDesk Linux formats
+on:
+  workflow_dispatch:
+    inputs:
+      format:
+        type: choice
+        required: true
+        options: [appimage]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  package:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: '.nvmrc'
+      - name: Prepare isolated packaging runner
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
+          sudo apt-get update -y
+          sudo apt-get install -y patchelf file desktop-file-utils squashfs-tools libgtk-3-0 libnss3 libsecret-1-0 libasound2 libgbm1 libxss1 libxkbfile1 libgomp1 xvfb git
+      - name: Retrieve the already validated native Debian payload
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: theoremdesk-linux-local-validation-49118806979
+          path: ${{ runner.temp }}/native-source
+          run-id: 49122032791
+          github-token: ${{ github.token }}
+      - name: Verify and stage the native application without weights
+        run: |
+          deb="$RUNNER_TEMP/native-source/theoremdesk_1.143.17939_amd64.deb"
+          echo "ff0db7db3737b8269d9b04391c292cc64093e6f048280d910260bf72ba174835  $deb" | sha256sum --check
+          test "$(dpkg-deb -f "$deb" Package)" = theoremdesk
+          dpkg-deb -x "$deb" "$RUNNER_TEMP/payload"
+          mv "$RUNNER_TEMP/payload/usr/share/theoremdesk" "$RUNNER_TEMP/AppDir"
+          test -z "$(find "$RUNNER_TEMP/AppDir" -iname '*.gguf' -print -quit)"
+          node theoremdesk/installer/prepare_native.js "$RUNNER_TEMP/AppDir/resources" linux-x64 "$RUNNER_TEMP/AppDir"
+      - name: Build the AppImage with pinned tools and runtime
+        run: bash theoremdesk/installer/build_appimage.sh "$RUNNER_TEMP/AppDir" "$RUNNER_TEMP/output" "1.143.17939-preview-${GITHUB_SHA:0:7}"
+      - name: Check actual read-only AppImage tools and editor workflow
+        env:
+          TD_APP_TEST_XVFB: '1'
+          TD_APP_TEST_NO_SANDBOX: '1'
+          TD_APP_TEST_OUT: ${{ runner.temp }}/output/appimage-workflow.json
+          HTTP_PROXY: http://127.0.0.1:9
+          HTTPS_PROXY: http://127.0.0.1:9
+          ALL_PROXY: http://127.0.0.1:9
+          NO_PROXY: 127.0.0.1,localhost
+        run: |
+          image="$(find "$RUNNER_TEMP/output" -maxdepth 1 -name '*.AppImage')"
+          offset="$("$image" --appimage-offset)"
+          [[ "$offset" =~ ^[0-9]+$ ]]
+          mountpoint="$RUNNER_TEMP/appimage-mounted"
+          mkdir -p "$mountpoint"
+          sudo mount -t squashfs -o "loop,ro,offset=$offset" "$image" "$mountpoint"
+          trap 'sudo umount "$mountpoint"' EXIT
+          if touch "$mountpoint/readonly-must-fail" 2>/dev/null; then echo 'AppImage is writable' >&2; exit 1; fi
+          resources="$mountpoint/resources"
+          node theoremdesk/tests/first_launch.js "$resources/app/extensions/theoremdesk.theoremdesk-core/out" "$resources" "$RUNNER_TEMP/appimage-tool-data"
+          TD_APP_TEST_BINARY="$mountpoint/AppRun" timeout 10m bash theoremdesk/tests/run_app.sh "$mountpoint" workflow
+          node -e 'const r=require(process.argv[1]);if(r.stage!=="finished"||r.steps.length<17||r.steps.some(s=>!s.ok))throw Error("AppImage editor workflow failed")' "$TD_APP_TEST_OUT"
+          mkdir -p "$RUNNER_TEMP/incomplete-pack"
+          if "$mountpoint/AppRun" --theoremdesk-install-ai "$RUNNER_TEMP/incomplete-pack"; then echo 'Accepted incomplete model pack' >&2; exit 1; fi
+          # Exercise the runtime's FUSE-independent extraction/entry-point route too.
+          if "$image" --appimage-extract-and-run --theoremdesk-install-ai "$RUNNER_TEMP/incomplete-pack"; then echo 'Runtime accepted incomplete model pack' >&2; exit 1; fi
+          printf '%s\n' 'Read-only AppImage first launch, 17 editor checks and actual runtime model-pack rejection passed. No model inference or publication.' > "$RUNNER_TEMP/output/VALIDATION.txt"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: theoremdesk-appimage-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/output/*.AppImage
+            ${{ runner.temp }}/output/SHA256SUMS
+            ${{ runner.temp }}/output/*.json
+            ${{ runner.temp }}/output/VALIDATION.txt
+          retention-days: 3
+          if-no-files-found: error
