@@ -1,0 +1,11 @@
+#!/bin/sh
+set -e
+# Leave other products' commands, repositories, keys and all user data alone.
+if [ -L /usr/bin/@@NAME@@ ] && [ "$(readlink /usr/bin/@@NAME@@)" = /usr/share/@@NAME@@/bin/@@NAME@@ ]; then
+  rm -f /usr/bin/@@NAME@@
+fi
+cache=/usr/share/@@NAME@@/resources/app/node-compile-cache
+if [ -d "$cache" ] && [ ! -L "$cache" ]; then rm -rf -- "$cache"; fi
+rmdir /usr/share/@@NAME@@/resources/app /usr/share/@@NAME@@/resources /usr/share/@@NAME@@ 2>/dev/null || :
+if command -v update-desktop-database >/dev/null 2>&1; then update-desktop-database || :; fi
+if command -v update-mime-database >/dev/null 2>&1; then update-mime-database /usr/share/mime || :; fi

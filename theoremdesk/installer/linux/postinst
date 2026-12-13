@@ -1,0 +1,13 @@
+#!/bin/sh
+set -e
+# This package owns only its own command and desktop integration.
+if [ "$1" = configure ]; then
+  if [ ! -e /usr/bin/@@NAME@@ ] || [ -L /usr/bin/@@NAME@@ ]; then
+    ln -sfn /usr/share/@@NAME@@/bin/@@NAME@@ /usr/bin/@@NAME@@
+  fi
+  if command -v update-alternatives >/dev/null 2>&1; then
+    update-alternatives --install /usr/bin/editor editor /usr/bin/@@NAME@@ 0
+  fi
+fi
+if command -v update-desktop-database >/dev/null 2>&1; then update-desktop-database || :; fi
+if command -v update-mime-database >/dev/null 2>&1; then update-mime-database /usr/share/mime || :; fi

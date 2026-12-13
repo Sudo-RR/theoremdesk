@@ -1,0 +1,5 @@
+#!/bin/sh
+set -e
+if command -v update-alternatives >/dev/null 2>&1; then
+  update-alternatives --remove editor /usr/bin/@@NAME@@ || :
+fi

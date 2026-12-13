@@ -52,7 +52,7 @@ theoremdesk_prepare() {
       replace "s|https://vscodium.com|${repo_url}|g" "${f}"
       replace "s|VSCodium|${APP_NAME}|g" "${f}"
     done
-    replace "s/(^|[^A-Za-z])codium([^A-Za-z-]|$)/\1${BINARY_NAME}\2/g" resources/linux/debian/postinst.template
+    node "${td_dir}/installer/prepare_linux.js" source .
   fi
 
   echo "TheoremDesk: distribution layer applied"

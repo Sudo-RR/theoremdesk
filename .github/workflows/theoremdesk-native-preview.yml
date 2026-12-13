@@ -7,9 +7,14 @@ on:
         type: choice
         required: true
         options: [linux-x64, darwin-arm64]
+      reuse_run_id:
+        description: Optional Linux native preview run whose portable app should be repackaged
+        type: string
+        required: false
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: theoremdesk-native-preview-${{ inputs.platform }}-${{ github.ref }}
@@ -53,8 +58,36 @@ jobs:
             sudo apt-get install -y libkrb5-dev libx11-dev libxkbfile-dev libsecret-1-dev libgtk-3-dev libnss3 libasound2 libgbm1 libxss1 xvfb zstd jq rpm
           fi
       - name: Build the complete branded desktop app
+        if: inputs.reuse_run_id == ''
         run: bash theoremdesk/build.sh -t
+      - name: Download the previously validated Linux app
+        if: inputs.reuse_run_id != '' && inputs.platform == 'linux-x64'
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          pattern: theoremdesk-linux-x64-*
+          path: ${{ runner.temp }}/native-preview-source
+          run-id: ${{ inputs.reuse_run_id }}
+          github-token: ${{ github.token }}
+      - name: Prepare current packaging around the validated Linux app
+        if: inputs.reuse_run_id != ''
+        run: |
+          test "$TD_NATIVE_PLATFORM" = linux-x64
+          archive="$(find "$RUNNER_TEMP/native-preview-source" -name 'TheoremDesk-linux-x64-*.tar.gz' | head -1)"
+          test -n "$archive"
+          (cd "$(dirname "$archive")" && sha256sum -c SHA256SUMS)
+          app="$GITHUB_WORKSPACE/VSCode-linux-x64"
+          mkdir -p "$app"
+          tar -xzf "$archive" -C "$app"
+          . theoremdesk/env.sh
+          export CI_BUILD=no SHOULD_BUILD=yes OS_NAME=linux VSCODE_ARCH=x64 VSCODE_QUALITY=stable VSCODE_LATEST=no VSCODE_SKIP_NODE_VERSION_CHECK=yes SHOULD_BUILD_REH=no SHOULD_BUILD_REH_WEB=no
+          . get_repo.sh
+          . version.sh
+          . prepare_vscode.sh
+          node theoremdesk/installer/prepare_native.js "$app/resources" linux-x64 "$app"
+          echo "TD_NATIVE_APP=$app" >> "$GITHUB_ENV"
+          echo "TD_NATIVE_RESOURCES=$app/resources" >> "$GITHUB_ENV"
       - name: Bundle pinned tools with separate model weights
+        if: inputs.reuse_run_id == ''
         env:
           TD_MODEL_LAYOUT: separate
         run: |
@@ -106,7 +139,15 @@ jobs:
           if [[ "$TD_NATIVE_PLATFORM" == darwin-arm64 ]]; then
             hdiutil create -volname TheoremDesk -srcfolder "$TD_NATIVE_APP" -ov -format UDZO "assets/TheoremDesk-darwin-arm64-$label.dmg"
           else
-            (cd vscode && npm run gulp vscode-linux-x64-prepare-deb && npm run gulp vscode-linux-x64-build-deb && npm run gulp vscode-linux-x64-prepare-rpm && npm run gulp vscode-linux-x64-build-rpm)
+            (cd vscode && npm run gulp vscode-linux-x64-prepare-deb)
+            # Fast preview compression; package semantics and dependency metadata stay intact.
+            for staged in vscode/.build/linux/deb/*/*; do
+              test -f "$staged/DEBIAN/control" || continue
+              node theoremdesk/installer/prepare_linux.js deb "$staged"
+              mkdir -p "$(dirname "$staged")/deb"
+              fakeroot dpkg-deb -Zgzip -z3 -b "$staged" "$(dirname "$staged")/deb"
+            done
+            (cd vscode && npm run gulp vscode-linux-x64-prepare-rpm && npm run gulp vscode-linux-x64-build-rpm)
             cp vscode/.build/linux/deb/*/deb/*.deb assets/
             cp vscode/.build/linux/rpm/*/*.rpm assets/
             for deb in assets/*.deb; do test "$(dpkg-deb -f "$deb" Package)" = theoremdesk; done
@@ -116,6 +157,50 @@ jobs:
           const fs=require('node:fs'), crypto=require('node:crypto');
           (async()=>{const lines=[]; for(const name of fs.readdirSync('assets').sort()){const hash=crypto.createHash('sha256');for await(const chunk of fs.createReadStream('assets/'+name)) hash.update(chunk);lines.push(hash.digest('hex')+'  '+name);} fs.writeFileSync('assets/SHA256SUMS',lines.join('\n')+'\n');})().catch(e=>{console.error(e);process.exitCode=1;});
           NODE
+      - name: Test the installed Debian package and uninstall cleanup
+        if: inputs.platform == 'linux-x64'
+        env:
+          TD_APP_TEST_OUT: ${{ runner.temp }}/td-installed-native-workflow.json
+          TD_APP_TEST_XVFB: '1'
+          TD_APP_TEST_NO_SANDBOX: '1'
+        run: |
+          node - <<'NODE'
+          const fs=require('node:fs'), crypto=require('node:crypto');
+          const files=['/etc/apt/sources.list.d/vscode.sources','/etc/apt/sources.list.d/vscode.list','/usr/share/keyrings/microsoft.gpg','/usr/share/keyrings/microsoft-prod.gpg','/usr/bin/code','/usr/bin/copilot'];
+          fs.writeFileSync(process.env.RUNNER_TEMP+'/foreign-package-files.json',JSON.stringify(files.map(file=>({file,hash:fs.existsSync(file)?crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex'):null}))));
+          NODE
+          deb="$(find assets -maxdepth 1 -name '*.deb' | head -1)"
+          mkdir -p "$RUNNER_TEMP/deb-control-inspection"
+          dpkg-deb -e "$deb" "$RUNNER_TEMP/deb-control-inspection"
+          if grep -Eiq 'microsoft|copilot|sources.list|apt-config|gpg' "$RUNNER_TEMP/deb-control-inspection/postinst" "$RUNNER_TEMP/deb-control-inspection/postrm"; then echo 'Foreign product hooks in Debian package' >&2; exit 1; fi
+          sudo apt-get install -y "./$deb"
+          bash theoremdesk/tests/run_app.sh /usr/share/theoremdesk workflow
+          node - <<'NODE'
+          const r=JSON.parse(require('node:fs').readFileSync(process.env.TD_APP_TEST_OUT,'utf8'));if(r.stage!=='finished'||r.steps.length<17||r.steps.some(s=>!s.ok))throw Error('Installed native editor workflow failed');
+          NODE
+          sudo mkdir -p /usr/share/theoremdesk/resources/app/node-compile-cache/td-uninstall-check
+          echo 'post-setup fixture' | sudo tee /usr/share/theoremdesk/resources/app/node-compile-cache/td-uninstall-check/sentinel.txt >/dev/null
+          sudo dpkg --remove theoremdesk
+          test ! -e /usr/share/theoremdesk
+          node - <<'NODE'
+          const fs=require('node:fs'), crypto=require('node:crypto');
+          for(const entry of JSON.parse(fs.readFileSync(process.env.RUNNER_TEMP+'/foreign-package-files.json','utf8'))){const hash=fs.existsSync(entry.file)?crypto.createHash('sha256').update(fs.readFileSync(entry.file)).digest('hex'):null;if(hash!==entry.hash)throw Error('Another product file changed: '+entry.file);}
+          console.log('Debian uninstall removed app-local runtime cache and preserved foreign package files');
+          NODE
+          rpmfile="$(find assets -maxdepth 1 -name '*.rpm' | head -1)"
+          # Ubuntu supplies the already-tested runtime libraries outside its RPM database.
+          sudo rpm -i --nodeps --nosignature "$rpmfile"
+          TD_APP_TEST_OUT="$RUNNER_TEMP/td-installed-rpm-wizard.json" bash theoremdesk/tests/run_app.sh /usr/share/theoremdesk wizard-create
+          node - <<'NODE'
+          const fs=require('node:fs');const r=JSON.parse(fs.readFileSync(process.env.RUNNER_TEMP+'/td-installed-rpm-wizard.json','utf8'));if(r.stage!=='finished'||r.steps.length<4||r.steps.some(s=>!s.ok))throw Error('Installed RPM wizard failed');
+          NODE
+          sudo mkdir -p /usr/share/theoremdesk/resources/app/node-compile-cache/td-uninstall-check
+          echo 'post-setup fixture' | sudo tee /usr/share/theoremdesk/resources/app/node-compile-cache/td-uninstall-check/sentinel.txt >/dev/null
+          sudo rpm -e --nodeps theoremdesk
+          test ! -e /usr/share/theoremdesk
+          node - <<'NODE'
+          const fs=require('node:fs'),crypto=require('node:crypto');for(const entry of JSON.parse(fs.readFileSync(process.env.RUNNER_TEMP+'/foreign-package-files.json','utf8'))){const hash=fs.existsSync(entry.file)?crypto.createHash('sha256').update(fs.readFileSync(entry.file)).digest('hex'):null;if(hash!==entry.hash)throw Error('RPM changed another product file: '+entry.file);}console.log('RPM uninstall and foreign-file preservation passed');
+          NODE
       - name: Retain unsigned previews for local validation
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
@@ -123,5 +208,7 @@ jobs:
           path: |
             assets/*
             ${{ runner.temp }}/td-native-workflow.json
+            ${{ runner.temp }}/td-installed-native-workflow.json
+            ${{ runner.temp }}/td-installed-rpm-wizard.json
           retention-days: 1
           if-no-files-found: error

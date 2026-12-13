@@ -130,3 +130,12 @@ Actual all-users installation and interactive setup testing require the owner's
 authorization to install software. Public release publication and production
 feed activation are separate from the standing permission to commit and push
 source changes.
+
+Linux package hooks are owned by TheoremDesk: they register only its command,
+desktop entries and editor alternative, and remove only app-local runtime cache
+on uninstall. They neither manage Microsoft/VSCodium repositories or signing
+keys nor install a Copilot command. User data stays separate. The initial
+`d9d60e0` Linux DEB/RPM candidates retain inherited hooks and are superseded;
+only their validated portable app is reused while rebuilding corrected packages.
+The preview Debian maintainer address uses `.invalid`; choose a project contact
+before publishing a release.
