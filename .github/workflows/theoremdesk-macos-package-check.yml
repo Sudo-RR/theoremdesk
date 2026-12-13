@@ -53,6 +53,13 @@ jobs:
           out="$resources/app/extensions/theoremdesk.theoremdesk-core/out"
           test -z "$(find "$resources/tools/ai/models" -name '*.gguf' -print -quit)"
           node theoremdesk/tests/first_launch.js "$out" "$resources" "$RUNNER_TEMP/td-mounted-data"
+          mkdir -p "$RUNNER_TEMP/invalid offline pack"
+          # Exercise the real shell wrapper and bundled Node runtime, without weights.
+          if bash "$mount/Install-AI.sh" "$RUNNER_TEMP/invalid offline pack" > "$RUNNER_TEMP/td-pack-rejection.log" 2>&1; then
+            echo 'The native installer accepted an incomplete model pack' >&2
+            exit 1
+          fi
+          grep -q 'Pinned model missing or corrupt' "$RUNNER_TEMP/td-pack-rejection.log"
           bash theoremdesk/tests/run_app.sh "$mount" workflow
           node - <<'NODE'
           const fs = require('node:fs');
