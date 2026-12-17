@@ -1,5 +1,6 @@
 // New LaTeX Document from Template, and Reference Style for a Journal.
 
+import { personal, GalleryItem } from './snapshots';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
@@ -23,20 +24,25 @@ export async function newLatexDocument(context: vscode.ExtensionContext): Promis
 		(a, b) => (CATEGORY_ORDER.indexOf(a) + 1 || 99) - (CATEGORY_ORDER.indexOf(b) + 1 || 99),
 	);
 
-	type Item = vscode.QuickPickItem & { template?: TemplateInfo };
+	type Item = GalleryItem & { template?: TemplateInfo };
 	const items: Item[] = [];
 	for (const category of categories) {
-		items.push({ label: category, kind: vscode.QuickPickItemKind.Separator });
+		items.push({ label: "Built-in • " + category, kind: vscode.QuickPickItemKind.Separator });
 		for (const t of byCategory.get(category)!.sort((a, b) => a.label.localeCompare(b.label))) {
-			items.push({ label: t.label, detail: t.description, template: t });
+			items.push({ label: t.label, detail: category + " • " + t.description, template: t });
 		}
 	}
+	items.push(...await personal(context));
 	items.push({ label: "Connect to Overleaf (optional)" });
 	const picked = await vscode.window.showQuickPick(items, {
 		title: 'New LaTeX Document',
 		placeHolder: 'Choose a template',
 		matchOnDetail: true,
 	});
+	if (picked?.action) {
+		try { await picked.action(); } catch (e) { void vscode.window.showErrorMessage("Template operation failed: " + ((e as any).stderr || (e as Error).message)); }
+		return;
+	}
 	if (picked && picked === items.at(-1)) return connectOverleaf();
 	const template = picked?.template;
 	if (!template) {
