@@ -36,6 +36,54 @@ exports.run = async function (ext, step) {
 	try { await promisify(execFile)(tool.command, [tool.args[0], bad, tool.args[2]], { env: { ...process.env, ...tool.env }, windowsHide: true, timeout: 40_000 }); }
 	catch (error) { failure = error; }
 	step('the compiler adapter exits unsuccessfully for invalid LaTeX', failure?.code === 1 && /Did not compile/.test(failure.stdout), String(failure?.stdout ?? 'unexpected success'));
+	const commands = await vscode.commands.getCommands(true);
+	step('Template, compiler, local library and optional Overleaf commands work without installing Overleaf Workshop',
+		['newLatexDocument','tex','library.addIdentifier','library.rebuild','overleaf'].every(id=>commands.includes('theoremdesk.'+id)) &&
+		!vscode.extensions.getExtension('overleaf-workshop.overleaf-workshop'), 'Isolated extensions directory');
+	const python = path.join(vscode.env.appRoot,'..','tools','python',process.platform==='win32'?'python.exe':'bin/python3');
+	const storage = fs.realpathSync(root);
+	const snapshot = async (op,args={}) => JSON.parse((await promisify(execFile)(python,
+		['-I',path.join(ext.extensionPath,'scripts','snapshots.py'),path.join(storage,'templates'),op,JSON.stringify(args)],
+		{windowsHide:true,timeout:30000})).stdout);
+	const source = path.join(storage,'original');
+	fs.mkdirSync(path.join(source,'src'),{recursive:true});
+	const main = 'src/author.tex';
+	const original = '\\documentclass{article}\n\\begin{document}\nResult.\\bibliographystyle{plain}\\bibliography{refs}\n\\end{document}\n';
+	fs.writeFileSync(path.join(source,main),original);
+	fs.writeFileSync(path.join(source,'src/refs.bib'),'');
+	const {digest} = await snapshot('inspect',{source});
+	const archive = path.join(storage,'example.zip');
+	await snapshot('zip',{source,digest,dest:archive});
+	const {id} = await snapshot('save',{source:archive,main,label:'Paper',category:'Article',origin:'local',licence:'Personal',digest});
+	const dest = path.join(storage,'New paper');
+	await snapshot('use',{id,dest});
+	await snapshot('remove',{id});
+	const texFile = path.join(dest,main);
+	step('Packaged Python round-trips personal source ZIP with a nested root',fs.readFileSync(texFile,'utf8')===original,main);
+	const {proposal}=require(path.join(ext.extensionPath,'out/evidence'));
+	const {reviewProposal,proposalOpen}=require(path.join(ext.extensionPath,'out/editReview'));
+	const tex=await vscode.workspace.openTextDocument(texFile);
+	const bib=await vscode.workspace.openTextDocument(path.join(dest,'src/refs.bib'));
+	const edit=proposal({title:'Synthetic record',authors:['A. Author'],year:2026,doi:'10.0000/synthetic'},'',original,original.indexOf('Result.')+6);
+	let reviewed=0;
+	for(const [document,next] of [[bib,edit.bib],[tex,edit.tex]]) {
+		await reviewProposal(document.fileName,next,'Test citation',async()=>{
+			await waitFor(proposalOpen,'citation diff');
+			reviewed++;
+			return 'Approve';
+		});
+	}
+	const changes=new vscode.WorkspaceEdit();
+	for(const [document,next] of [[bib,edit.bib],[tex,edit.tex]]) changes.replace(document.uri,new vscode.Range(document.positionAt(0),document.positionAt(document.getText().length)),next);
+	const applied=await vscode.workspace.applyEdit(changes);
+	const updatedTex=await vscode.workspace.openTextDocument(tex.uri);
+	const updatedBib=await vscode.workspace.openTextDocument(bib.uri);
+	const normalize=s=>s.replace(/\r\n/g,'\n');
+	step('Citation proposal opens both editor diffs before applying',reviewed===2 && applied && normalize(updatedTex.getText())===edit.tex && normalize(updatedBib.getText())===edit.bib,
+		JSON.stringify({reviewed,applied,texClosed:tex.isClosed,bibClosed:bib.isClosed,texMatch:updatedTex.getText()===edit.tex,bibMatch:updatedBib.getText()===edit.bib}));
+	await vscode.window.showTextDocument(updatedTex);
+	await vscode.commands.executeCommand('undo');
+	step('Editor undo restores citation text and leaves snapshot source intact',normalize(updatedTex.getText())===original && fs.readFileSync(path.join(source,main),'utf8')===original,main);
 	await config().update('latex.recipes', [{ name: 'Workspace-only', tools: ['pdflatex', 'pdflatex'] }], vscode.ConfigurationTarget.Workspace);
 	await build('workspace', '\\documentclass{article}\n\\begin{document}\n\\section{Project recipe}\\label{sec:project}\nSee Section~\\ref{sec:project}.\n\\end{document}\n');
 	step('a project-defined recipe list takes precedence over the app default', config().get('latex.recipes')[0].name === 'Workspace-only' && fs.statSync(path.join(dir, 'workspace.pdf')).size > 0, 'The standard first-recipe selector respects workspace settings');

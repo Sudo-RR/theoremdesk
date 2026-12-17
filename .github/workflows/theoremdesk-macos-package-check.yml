@@ -67,3 +67,21 @@ jobs:
           if (r.stage !== 'finished' || r.steps.length < 17 || r.steps.some(s => !s.ok)) throw Error('Mounted workflow failed');
           console.log('Read-only mounted editor workflow: ' + r.steps.length + '/' + r.steps.length);
           NODE
+      - name: Exercise the mounted gallery, citations and real Workshop recipe
+        env:
+          HTTP_PROXY: http://127.0.0.1:9
+          HTTPS_PROXY: http://127.0.0.1:9
+          NO_PROXY: localhost,127.0.0.1
+          TD_APP_TEST_OUT: ${{ runner.temp }}/td-mounted-latex.json
+        run: |
+          dmg="$(find "$RUNNER_TEMP/native-preview-download" -name '*.dmg' -type f | head -1)"
+          mount="$RUNNER_TEMP/TD mounted latex"
+          mkdir -p "$mount"
+          hdiutil attach -readonly -nobrowse -mountpoint "$mount" "$dmg"
+          trap 'hdiutil detach "$mount"' EXIT
+          bash theoremdesk/tests/run_app.sh "$mount" latex
+          node - <<'NODE'
+          const r = JSON.parse(require('node:fs').readFileSync(process.env.TD_APP_TEST_OUT, 'utf8'));
+          if (r.stage !== 'finished' || r.steps.length < 10 || r.steps.some(s => !s.ok)) throw Error('Mounted LaTeX checks failed');
+          console.log('Mounted LaTeX checks passed', r.steps.length);
+          NODE

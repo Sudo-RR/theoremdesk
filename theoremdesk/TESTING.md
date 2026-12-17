@@ -246,3 +246,11 @@ The existing-source regression reproduced a second failure in the old Electron m
 ## Research beta baseline
 
 17 December 2026, bef6f32 Windows npm test passed 213/213 with loopback enabled after sandbox EACCES. See [fixture and architecture](BETA.md).
+
+## Integrated research preview
+
+17 December 2026, c0fa4d2. [Core matrix](https://github.com/Sudo-RR/theoremdesk/actions/runs/50186705707) passed 223/223 on Windows, Ubuntu and macOS arm64. Packaging passed on all platforms with one POSIX-only Windows skip. Four snapshot tests ran on hosted macOS. Run npm test in extensions/theoremdesk-core and Python 3.12 with -B scripts/test_snapshots.py. An earlier macOS temporary path failure at fd81a2f was fixed in 6d71d23. Windows sandbox HTTP tests require loopback access.
+
+Windows x64 local TinyTeX-1 v2026.11 compiled 22/22 first-party templates, also checked through the updated compiler. Five of six additional clean/repeat probes passed. The missing biblatex/Biber case failed. See [timings and research benchmarks](BETA.md). Windows run_app.ps1 with -Mode latex -StaleCache and the development extension on the existing branded binary passed six original checks and 10/10 after expansion. The editor briefly reported unresponsive during initialisation and the source checkout lacked its sibling packaged theme. The first expanded test compared CRLF to LF in the bibliography. Rechecking after newline normalisation confirmed both diffs, edit and manuscript undo. Approval is simulated.
+
+Windows node theoremdesk/tests/research_smoke.js VSCode-win32-x64/resources theoremdesk/.cache/tools theoremdesk/extensions/theoremdesk-core passed with real CPU inference on a locally generated synthetic PDF. 1024 dimensions, 2348 ms embedding stage, 16744 ms chat stage including server startup, cited page 1, BibTeX resolution and last-good-PDF recovery. Model SHA-256 values were 06507c7b42688469c4e7298b0a1e16deff06caf291cf0a5b278c308249c3e439 and 03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8. This checks the source extension against actual Windows tools. No Mac inference, human citation evaluation, or live Overleaf login is implied. [Local Mac protocol](MAC_BETA.md).
