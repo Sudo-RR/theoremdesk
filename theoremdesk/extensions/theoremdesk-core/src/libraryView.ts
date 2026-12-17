@@ -9,8 +9,12 @@ import * as os from 'os';
 import * as path from 'path';
 import * as vscode from 'vscode';
 import { displayName, indexBib, Paper } from './literature';
-import { retain, downloadPdf, Library, LibraryPaper, pdfPages, pdfUrl, SearchHit } from './library';
+import { checkPdf, retain, downloadPdf, Library, LibraryPaper, pdfPages, pdfUrl, SearchHit } from './library';
 import { LocalAiService } from './localAiService';
+import { hash } from './corpus';
+import { proposal } from './evidence';
+import { reviewProposal } from './editReview';
+import { SearchOptions } from './retrieval';
 import { askLibrary } from './rag';
 import { createSources, lookupPaper } from './sources';
 import { dataDirectory, findBundledTools } from './tools';
@@ -96,6 +100,7 @@ export class LibraryView implements vscode.TreeDataProvider<Item>, vscode.Dispos
 		if (file) {
 			const { python, script } = this.python();
 			try {
+				checkPdf(file);
 				const managed = retain(this.library.dir,fs.readFileSync(file),'pdf');
 				pages = await pdfPages(python, script, managed);
 				paper = {...paper,file:managed};
@@ -162,6 +167,8 @@ export class LibraryView implements vscode.TreeDataProvider<Item>, vscode.Dispos
 			);
 			return;
 		}
+		if(missing.length>100) {void vscode.window.showWarningMessage('Select a bibliography with at most 100 new records per import.');return;}
+		if(!await vscode.window.showInformationMessage('Look up '+missing.length+' identifiers online and download available papers?',{modal:true},'Import')) return;
 		const sources = createSources();
 		let added = 0;
 		const failed: string[] = [];
@@ -236,16 +243,75 @@ export class LibraryView implements vscode.TreeDataProvider<Item>, vscode.Dispos
 			return;
 		}
 		const p = item.paper;
-		const target = p.arxivId ? `https://arxiv.org/pdf/${p.arxivId}${page ? `#page=${page}` : ''}` : p.url;
-		await vscode.env.openExternal(vscode.Uri.parse(target));
+		if (p.file) {
+			if (!p.file.toLowerCase().endsWith('.pdf') || !fs.existsSync(p.file) || (p.sourceHash && hash(fs.readFileSync(p.file))!==p.sourceHash)) {
+				void vscode.window.showWarningMessage('Original PDF missing or changed. Reimport the original to restore access.');
+				return;
+			}
+			await vscode.env.openExternal(vscode.Uri.file(p.file).with({fragment:page?'page='+page:''}));
+			return;
+		}
+		const url=p.arxivId && /^(?:\d{4}\.\d{4,5}|[a-z.-]+\/\d{7})(v\d+)?$/i.test(p.arxivId) ? 'https://arxiv.org/abs/'+p.arxivId :
+			p.doi && /^10\.\d{4,9}\//.test(p.doi) ? 'https://doi.org/'+encodeURIComponent(p.doi) : undefined;
+		if (url && await vscode.window.showInformationMessage('Open bibliographic record online?',{modal:true},'Open')) await vscode.env.openExternal(vscode.Uri.parse(url));
+		else if (!url) void vscode.window.showWarningMessage('Original unavailable.');
 	}
 
-	private emptyLibrary(): boolean {
-		if (this.library.size.papers > 0) {
-			return false;
-		}
-		void vscode.window.showInformationMessage('The library is empty. Add papers from the Literature view, your bibliography, or PDFs.');
+	private emptyLibrary() {
+		if (this.library.size.papers) return false;
+		void vscode.window.showInformationMessage(this.library.warning ?? 'The library is empty. Add papers first.');
 		return true;
+	}
+
+	private async options():Promise<SearchOptions|undefined> {
+		const scope=await vscode.window.showQuickPick(['Whole library','Selected papers','Project bibliography'],{title:'Local evidence scope'});
+		if (!scope) return;
+		let papers:string[]|undefined;
+		if (scope==='Selected papers') {
+			const picks=await vscode.window.showQuickPick(this.library.list().map(p=>({label:p.title,description:p.key})),{canPickMany:true});
+			if(!picks) return;
+			papers=picks.map(p=>p.description);
+		} else if(scope==='Project bibliography') {
+			const uris=await vscode.workspace.findFiles('**/*.bib','**/{node_modules,.lake,build,.git}/**');
+			const index=indexBib((await Promise.all(uris.filter(u=>u.scheme==='file').map(async u=>(await vscode.workspace.openTextDocument(u)).getText()))).join('\n'));
+			papers=this.library.list().filter(p=>p.doi&&index.dois.has(p.doi)||p.arxivId&&index.eprints.has(p.arxivId)).map(p=>p.key);
+		}
+		if(papers && !papers.length) {void vscode.window.showInformationMessage('No indexed papers in this scope.');return;}
+		const mode=await vscode.window.showQuickPick(['Default (dense with lexical fallback)','lexical','hybrid','dense'],{title:'Local retrieval'});
+		if(mode) return {papers,mode:mode.startsWith('Default')?undefined:mode as SearchOptions['mode']};
+	}
+
+	private async inspect(h:SearchHit, editor?:vscode.TextEditor) {
+		const action=await vscode.window.showInformationMessage(h.paper.title,{modal:true,detail:[h.paper.authors.join(', '),h.paper.year,pageLabel(h),h.chunk.text,h.chunk.id].join('\n')},'Open Source','Propose Citation');
+		if(action==='Open Source') return this.open({kind:'paper',paper:h.paper},h.chunk.page);
+		if(action!=='Propose Citation') return;
+		const doc=editor?.document;
+		const folder=doc && vscode.workspace.getWorkspaceFolder(doc.uri);
+		if(!editor || !doc || doc.uri.scheme!=='file'|| !doc.fileName.endsWith('.tex') || !folder || !vscode.workspace.isTrusted) {
+			void vscode.window.showWarningMessage('Place the cursor in a trusted local workspace .tex file before searching.');
+			return;
+		}
+		try {
+			const at=editor.selection.active;
+			const files=await vscode.workspace.findFiles(new vscode.RelativePattern(folder,'**/*.bib'),'**/{node_modules,.git,build}/**');
+			const picked=await vscode.window.showQuickPick(files.map(uri=>({label:vscode.workspace.asRelativePath(uri),uri})),{title:'Choose the project bibliography for this citation'});
+			if(!picked) {if(!files.length) void vscode.window.showWarningMessage('Create a project .bib file first.');return;}
+			for(const uri of [picked.uri,doc.uri]) {
+				const rel=path.relative(fs.realpathSync(folder.uri.fsPath),fs.realpathSync(uri.fsPath));
+				if(rel.startsWith('..') || path.isAbsolute(rel)) throw Error('File outside the project');
+			}
+			const bib=await vscode.workspace.openTextDocument(picked.uri);
+			const before=[doc.version,bib.version];
+			const next=proposal(h.paper,bib.getText(),doc.getText(),doc.offsetAt(at));
+			const review=(d:vscode.TextDocument,text:string)=>reviewProposal(d.fileName,text,'Citation',async()=>vscode.window.showInformationMessage('Approve this citation change? Both changes apply together and can be undone.',{modal:true},'Approve'));
+			if(next.added && !await review(bib,next.bib)) return;
+			if(!await review(doc,next.tex)) return;
+			if(before[0]!==doc.version || before[1]!==bib.version || doc.isClosed || bib.isClosed) throw Error('Documents changed. Review again.');
+			const edit=new vscode.WorkspaceEdit();
+			if(next.added) edit.insert(bib.uri,bib.positionAt(bib.getText().length),next.bib.slice(bib.getText().length));
+			edit.insert(doc.uri,at,next.tex.slice(doc.offsetAt(at),doc.offsetAt(at)+next.tex.length-doc.getText().length));
+			if(!await vscode.workspace.applyEdit(edit)) throw Error('Editor declined citation');
+		} catch(e) { void vscode.window.showWarningMessage((e as Error).message); }
 	}
 
 	/** Find passages by meaning. */
@@ -257,15 +323,18 @@ export class LibraryView implements vscode.TreeDataProvider<Item>, vscode.Dispos
 		if (!query?.trim()) {
 			return;
 		}
+		const editor=vscode.window.activeTextEditor;
+		const options=await this.options();
+		if(!options) return;
 		const hits = await vscode.window.withProgress({ location: { viewId: 'theoremdesk.library' } }, async () =>
-			this.library.search(query, await this.ai.client('embedding').catch(()=>undefined), { limit: 15 }),
+			this.library.search(query, options.mode==='lexical'?undefined:await this.ai.client('embedding').catch(()=>undefined), { ...options,limit: 15 }),
 		);
 		const pick = await vscode.window.showQuickPick(
 			hits.map((h) => ({ label: h.paper.title, description: `${pageLabel(h)} · ${[h.dense?'dense':'',h.lexical?'lexical':''].filter(Boolean).join(' + ')}`, detail: h.chunk.text.replace(/\s+/g, ' ').slice(0, 300), h })),
 			{ title: `Passages about "${query}"`, matchOnDetail: true },
 		);
 		if (pick) {
-			await this.open({ kind: 'paper', paper: pick.h.paper }, pick.h.chunk.page);
+			await this.inspect(pick.h,editor);
 		}
 	}
 
@@ -279,33 +348,29 @@ export class LibraryView implements vscode.TreeDataProvider<Item>, vscode.Dispos
 			return;
 		}
 		try {
+			const editor=vscode.window.activeTextEditor;
+			const options=await this.options();
+			if(!options) return;
 			const answer = await vscode.window.withProgress(
 				{ location: vscode.ProgressLocation.Notification, title: 'Answering from the library (local model)', cancellable: true },
 				async (progress, token) => {
 					const abort = new AbortController();
 					token.onCancellationRequested(() => abort.abort());
 					progress.report({ message: 'finding passages' });
-					const embedder = await this.ai.client('embedding');
+					const embedder = options.mode==='lexical'?undefined:await this.ai.client('embedding').catch(()=>undefined);
 					progress.report({ message: 'loading the agent model' });
 					const chat = await this.ai.client('chat');
 					progress.report({ message: 'writing the answer' });
-					return askLibrary(this.library, question, embedder, chat, { signal: abort.signal });
+					return askLibrary(this.library, question, embedder, chat, { ...options,signal: abort.signal });
 				},
 			);
-			const sources = answer.sources
-				.map((s) => {
-					const link = s.hit.paper.arxivId ? `https://arxiv.org/pdf/${s.hit.paper.arxivId}${s.hit.chunk.page ? `#page=${s.hit.chunk.page}` : ''}` : s.hit.paper.url;
-					return `${s.n}. [${s.hit.paper.title}](${link}), ${s.label}`;
-				})
-				.join('\n');
-			const warning = answer.invalidCitations.length
-				? `\n\n> **Check this answer:** it cites source ${answer.invalidCitations.join(', ')}, which it wasn't given.\n`
-				: '';
-			const doc = await vscode.workspace.openTextDocument({
-				language: 'markdown',
-				content: `# ${question}\n\n${answer.text}${warning}\n\n## Sources\n\n${sources}\n\n*Answered by the local model from your library. Check each citation against the paper.*\n`,
-			});
-			await vscode.commands.executeCommand('markdown.showPreview', doc.uri);
+			const sources=answer.sources.map(s=>'['+s.n+'] '+s.hit.paper.title+' • '+s.label+' • '+pageLabel(s.hit)+'\n'+s.hit.chunk.text);
+			const doc=await vscode.workspace.openTextDocument({language:'plaintext',content:[question,answer.status+' • experimental local answer. Check claim support manually.',answer.text,...sources].join('\n\n')});
+			await vscode.window.showTextDocument(doc,vscode.ViewColumn.Beside);
+			if(answer.sources.length) {
+				const pick=await vscode.window.showQuickPick(answer.sources.map(s=>({label:'['+s.n+'] '+s.hit.paper.title,description:pageLabel(s.hit),hit:s.hit})),{title:'Inspect evidence or propose a citation'});
+				if(pick) await this.inspect(pick.hit,editor);
+			}
 		} catch (error) {
 			if (!/abort/i.test(String(error))) {
 				void vscode.window.showErrorMessage(`Couldn't answer: ${(error as Error).message}`);
@@ -315,7 +380,7 @@ export class LibraryView implements vscode.TreeDataProvider<Item>, vscode.Dispos
 }
 
 function pageLabel(h: SearchHit): string {
-	return h.chunk.page ? `p. ${h.chunk.page}` : 'abstract';
+	return h.chunk.page ? `PDF • physical page ${h.chunk.page}` : h.chunk.kind ?? 'abstract';
 }
 
 function shorten(title: string, n = 50): string {

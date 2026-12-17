@@ -366,7 +366,7 @@ export class Library {
 	 * from any one paper so a single long paper doesn't crowd out the rest.
 	 */
 	async search(question: string, embedder: Embedder | undefined, options: SearchOptions = {}): Promise<SearchHit[]> {
-		if (!this.chunks.length || !question.trim() || options.papers?.length===0) return [];
+		if ((options.limit??8)<=0 || !this.chunks.length || !question.trim() || options.papers?.length===0) return [];
 		const mode=options.mode ?? 'legacy';
 		const index=this.index??=new Index(this.papers,this.chunks,this.vectors);
 		let q:Float32Array|undefined;
@@ -378,10 +378,16 @@ export class Library {
 		if(!q && (options.mode==='legacy'||options.mode==='dense')) throw Error('Rebuild Library Embeddings');
 		const identifier=/^(?:arxiv:|doi:|https?:\/\/|10\.\d{4,9}\/|\d{4}\.\d{4,5}|[a-z.-]+\/\d{7})/i.test(question.trim());
 		if(mode!=='legacy' || !q || identifier) return index.rank(question,q,options);
+		if (this.index!==index) throw Error('Library changed during search. Retry.');
 		norm(q,this.dim);
 		const allowed = options.papers ? new Set(options.papers) : undefined;
 		const scored: { i: number; score: number }[] = [];
 		for (let i = 0; i < this.vectors.length; i++) {
+			if (i && i%4096===0) {
+				await new Promise<void>(resolve=>setImmediate(resolve));
+				options.signal?.throwIfAborted();
+				if (this.index!==index) throw Error('Library changed during search. Retry.');
+			}
 			if (allowed && !allowed.has(this.chunks[i].paper)) {
 				continue;
 			}
@@ -407,7 +413,7 @@ export class Library {
 				continue;
 			}
 			perPaper.set(chunk.paper, n + 1);
-			hits.push({ paper: this.papers.get(chunk.paper)!, chunk, score });
+			hits.push({ paper: this.papers.get(chunk.paper)!, chunk, score, dense:{score,rank:hits.length+1} });
 			if (hits.length >= (options.limit ?? 8)) {
 				break;
 			}

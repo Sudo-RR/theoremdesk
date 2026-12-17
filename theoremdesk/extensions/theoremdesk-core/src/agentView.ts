@@ -197,7 +197,8 @@ export class AgentView implements vscode.WebviewViewProvider, vscode.Disposable 
 			applyChange: applyEdit,
 		});
 		// Without a project folder there are no files to work on.
-		return root ? all : all.filter((t) => ['search_literature', 'search_library', 'run_python'].includes(t.name));
+		const available=this.providers.current()==='local'?all:all.filter(t=>t.name!=='search_library');
+		return root ? available : available.filter((t) => ['search_literature', 'search_library', 'run_python'].includes(t.name));
 	}
 
 	/** Show a proposed file change as a diff and ask whether to apply it. */
@@ -265,6 +266,9 @@ export class AgentView implements vscode.WebviewViewProvider, vscode.Disposable 
 			return undefined;
 		}
 		let answer: string | undefined;
+		const provider=this.providers.label();
+		if (this.providers.current()!=='local' && !await vscode.window.showWarningMessage('Send this question, selection, chat history including previous tool results and subsequent tool outputs to '+provider+'?',{modal:true},'Send')) return;
+		if (provider!==this.providers.label() || this.running) return;
 		const abort = new AbortController();
 		this.running = abort;
 		this.postStatus();
@@ -282,6 +286,7 @@ export class AgentView implements vscode.WebviewViewProvider, vscode.Disposable 
 			this.post({ type: 'note', text: `Loading ${this.providers.label()}...` });
 			const model: ChatModel = await this.providers.model();
 			this.post({ type: 'note', text: '' });
+			if (provider!==this.providers.label()) throw Error('Provider changed. Retry.');
 			answer = await runAgent(model, this.messages, this.tools(), {
 				signal: abort.signal,
 				thinking: vscode.workspace.getConfiguration('theoremdesk.agent').get<boolean>('thinking', false),
