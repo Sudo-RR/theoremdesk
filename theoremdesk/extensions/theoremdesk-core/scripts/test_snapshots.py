@@ -9,7 +9,8 @@ class Templates(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
-        self.root = Path(temp.name)
+        # macOS exposes the system temporary directory through /var.
+        self.root = Path(temp.name).resolve()
         self.home = self.root / "library"
 
     def test_roundtrip(self):
@@ -58,6 +59,17 @@ class Templates(unittest.TestCase):
                 archive.write_bytes(archive.read_bytes().replace(b"x/a.tex", b"x\\a.tex"))
             with self.assertRaises(ValueError, msg=name):
                 run(self.home, "inspect", source=archive)
+
+    def test_link(self):
+        project = self.root / "source"
+        project.mkdir()
+        (project/"main.tex").write_text("test")
+        try:
+            (project/"alias.tex").symlink_to(project/"main.tex")
+        except OSError:
+            self.skipTest("symlink privilege unavailable")
+        with self.assertRaises(ValueError):
+            run(self.home, "inspect", source=project)
 
     def test_invalid_manifest(self):
         folder = self.home / ("a"*32)
