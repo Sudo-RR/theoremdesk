@@ -55,7 +55,7 @@ export function isBuildOutput(file: string, manuscript: string): boolean {
 }
 
 function root(): string | undefined {
-	return vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+	const uri = vscode.workspace.workspaceFolders?.[0]?.uri; return uri?.scheme === 'file' ? uri.fsPath : undefined;
 }
 
 function draftDir(r: string): string {

@@ -11,3 +11,11 @@ Baseline bef6f32 on master, 17 December 2026. From extensions/theoremdesk-core r
 ## Reuse plan
 
 Reviewed Sudo-RR/PhysRAG 9f19e8e (Apache-2.0), registry, dense prototype, lookup docs, dense store/update/models and lookup quality. Independently implement generation activation, exact input reuse, hash checks and ordered gold comparisons in TypeScript to keep the existing Node runtime. No upstream code, model, registry or Lean corpus copied. Retain CPU exact search until measured scale justifies more. Reranking gains need separate held-out evidence.
+
+## Optional remote projects
+
+Use Connect to Overleaf and review the publisher in Extensions before installing. [Open VSX 0.15.9](https://open-vsx.org/api/overleaf-workshop/overleaf-workshop/0.15.9) declares VS Code ^1.80.0, publisher overleaf-workshop and the [upstream repository](https://github.com/overleaf-workshop/Overleaf-Workshop). Its manifest contributes the overleaf-workshop Activity Bar container. No private API, bundling or modification. Treat upstream as AGPL-3.0 and review licensing and source obligations before any redistribution. Never install both namespaces.
+
+Select the server in that view, authenticate there and open a disposable project. Upstream documents session-cookie login for some servers. This gives the extension account access. Storage security is unverified. Prefer ZIP if uncomfortable. Never put credentials in chat, files or logs. Sign out in the extension and revoke sessions at the server. Retry expired login there. Remote edits affect collaborators. Back up both copies before sync and compare conflicts manually. For independent local work download the source ZIP or use [eligible Overleaf Git](https://docs.overleaf.com/integrations-and-add-ons/git-integration-and-github-synchronization/git-integration) with system credential management. Review diffs and staged files before upload. Keep AI data outside the checkout.
+
+Live gate open on Windows and Mac. Test fresh branded install, server login, two-client convergence, remote compilation, PDF and SyncTeX, concurrent conflicts, disconnect/reconnect, revocation, local export/build and disabled/uninstalled operation. No authorised test session supplied.

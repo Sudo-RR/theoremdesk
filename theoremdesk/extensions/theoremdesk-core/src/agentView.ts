@@ -178,10 +178,12 @@ export class AgentView implements vscode.WebviewViewProvider, vscode.Disposable 
 	}
 
 	private root(): string {
+		if (vscode.workspace.workspaceFolders?.some(f => f.uri.scheme !== 'file')) throw new Error('Agent tools require a local project copy.');
 		return vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? path.join(dataDirectory(process.platform, process.env, os.homedir()), 'scratch');
 	}
 
 	private tools(): AgentTool[] {
+		if (vscode.workspace.workspaceFolders?.some(f => f.uri.scheme !== 'file')) return [];
 		const root = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
 		const bundled = findBundledTools(vscode.env.appRoot, process.platform, nodeFs);
 		const all = createAgentTools({

@@ -31,11 +31,13 @@ export async function newLatexDocument(context: vscode.ExtensionContext): Promis
 			items.push({ label: t.label, detail: t.description, template: t });
 		}
 	}
+	items.push({ label: "Connect to Overleaf (optional)" });
 	const picked = await vscode.window.showQuickPick(items, {
 		title: 'New LaTeX Document',
 		placeHolder: 'Choose a template',
 		matchOnDetail: true,
 	});
+	if (picked && picked === items.at(-1)) return connectOverleaf();
 	const template = picked?.template;
 	if (!template) {
 		return;
@@ -182,4 +184,27 @@ async function findTexDocument(): Promise<vscode.TextDocument | undefined> {
 	}
 	const [main] = await vscode.workspace.findFiles('**/main.tex', '**/{node_modules,.lake,build}/**', 1);
 	return main ? vscode.workspace.openTextDocument(main) : undefined;
+}
+
+export async function connectOverleaf(): Promise<void> {
+	const id = 'overleaf-workshop.overleaf-workshop';
+	const extension = vscode.extensions.getExtension(id);
+	if (vscode.extensions.getExtension('iamhyc.overleaf-workshop')) {
+		await vscode.window.showWarningMessage('Disable or remove the legacy iamhyc extension before using Overleaf Workshop.');
+		return;
+	}
+	const details = extension ? 'Manage Extension' : 'Install / Enable';
+	const view = 'Open Overleaf View';
+	const status = extension ? `Version ${extension.packageJSON.version}, ${extension.isActive ? 'active' : 'inactive'}` : 'Missing or disabled';
+	const action = await vscode.window.showInformationMessage(
+		`Overleaf Workshop • ${status}. Remote edits and builds share files with your selected server. Use its own view for login. Never share session cookies in chat. For offline use, import a downloaded project instead.`,
+		{ modal: true }, ...(extension ? [view] : []), details, 'Open VSX');
+	if (!action) return;
+	try {
+		if (action === view) await vscode.commands.executeCommand('workbench.view.extension.overleaf-workshop');
+		else if (action === details) await vscode.commands.executeCommand('extension.open', id);
+		else await vscode.env.openExternal(vscode.Uri.parse('https://open-vsx.org/extension/overleaf-workshop/overleaf-workshop'));
+	} catch {
+		await vscode.window.showWarningMessage('Check extension compatibility and network access, then open Overleaf Workshop from the Activity Bar or Extensions.');
+	}
 }

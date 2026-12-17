@@ -3,7 +3,7 @@ import * as path from 'path';
 import * as vscode from 'vscode';
 import { EnvironmentView } from './environment';
 import { generateProject, isValidProjectName, listTemplates } from './generator';
-import { newLatexDocument, openPendingDocument, setReferenceStyle } from './latex';
+import { connectOverleaf, newLatexDocument, openPendingDocument, setReferenceStyle } from './latex';
 import { LiteratureView, registerLiteratureMcpServer } from './literatureView';
 import { MutationView } from './mutation';
 import { provisionBundledTools, repairToolchain, Toolchain } from './provision';
@@ -53,6 +53,7 @@ export function activate(context: vscode.ExtensionContext): { testing: object } 
 		vscode.commands.registerCommand('theoremdesk.literature.copyCite', (item) => literature.copyCite(item)),
 		vscode.commands.registerCommand('theoremdesk.literature.open', (item) => literature.open(item)),
 		vscode.commands.registerCommand('theoremdesk.literature.chooseSources', () => literature.chooseSources()),
+		vscode.commands.registerCommand('theoremdesk.overleaf', connectOverleaf),
 		vscode.commands.registerCommand('theoremdesk.newLatexDocument', () => newLatexDocument(context)),
 		vscode.commands.registerCommand('theoremdesk.setReferenceStyle', () => setReferenceStyle(context)),
 		vscode.commands.registerCommand('theoremdesk.leanBuild', () => verification.buildProject()),

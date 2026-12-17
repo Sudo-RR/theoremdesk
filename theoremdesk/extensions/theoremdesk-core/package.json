@@ -97,6 +97,11 @@
 				"category": "TheoremDesk"
 			},
 			{
+				"command": "theoremdesk.overleaf",
+				"title": "Connect to Overleaf / Install Overleaf Workshop",
+				"category": "TheoremDesk"
+			},
+			{
 				"command": "theoremdesk.newLatexDocument",
 				"title": "New LaTeX Document from Template...",
 				"category": "TheoremDesk",
@@ -612,7 +617,7 @@
 					{
 						"id": "latexTemplates",
 						"title": "Start a paper, thesis or talk",
-						"description": "22 ready-to-compile templates: APS, AMS, Elsevier, MNRAS, IEEE, ACM, Springer LNCS, Beamer, posters, and theses for MIT, Berkeley, Toronto, Edinburgh and more. Everything they need is built in.\n[New LaTeX Document](command:theoremdesk.newLatexDocument)\nAlready writing? Set the reference style your journal expects.\n[Reference Style for a Journal](command:theoremdesk.setReferenceStyle)",
+						"description": "22 ready-to-compile templates: APS, AMS, Elsevier, MNRAS, IEEE, ACM, Springer LNCS, Beamer, posters, and theses for MIT, Berkeley, Toronto, Edinburgh and more. Everything they need is built in.\n[New LaTeX Document](command:theoremdesk.newLatexDocument)\n[Connect to Overleaf (optional)](command:theoremdesk.overleaf)\nAlready writing? Set the reference style your journal expects.\n[Reference Style for a Journal](command:theoremdesk.setReferenceStyle)",
 						"media": {
 							"markdown": "media/walkthrough/latex-templates.md"
 						},
