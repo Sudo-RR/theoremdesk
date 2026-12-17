@@ -242,3 +242,7 @@ In rough order of importance:
 Paid-plan drafting tests are excluded by the owner's choice. ML QA, journal submission and preloaded Mathlib/Physlib remain out of scope or parked.
 
 The existing-source regression reproduced a second failure in the old Electron migration: recursive junction removal emptied the previous Lean source. The committed unlink fix preserves its bin directory and sentinel (6/6 live wizard checks). Run with `tests/run_app.ps1 -StaleCache -PreviousToolchain existing`. The repository bundle was restored from the pinned, SHA-verified archive before W12; the complete 54/54 run and post-run Lean version check passed. Both rebuilt Windows installers now pass these migration and installed workflow checks; superseded partial outputs were discarded.
+
+## Research beta baseline
+
+17 December 2026, bef6f32 Windows npm test passed 213/213 with loopback enabled after sandbox EACCES. See [fixture and architecture](BETA.md).

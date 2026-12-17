@@ -1,0 +1,152 @@
+{
+  "mode": "legacy",
+  "model": "synthetic-terms-v1",
+  "fixture": "4b6e631d57882ab80dfd754cf66a6803ec1c78e9d58876729b967e4b84f34d27",
+  "results": [
+    {
+      "id": 0,
+      "ordered": [
+        [
+          "fixture/0",
+          1
+        ],
+        [
+          "fixture/0",
+          "abstract"
+        ],
+        [
+          "fixture/2",
+          "abstract"
+        ],
+        [
+          "fixture/3",
+          "abstract"
+        ]
+      ]
+    },
+    {
+      "id": 1,
+      "ordered": [
+        [
+          "fixture/1",
+          "abstract"
+        ],
+        [
+          "fixture/1",
+          1
+        ],
+        [
+          "fixture/0",
+          "abstract"
+        ],
+        [
+          "fixture/2",
+          "abstract"
+        ],
+        [
+          "fixture/3",
+          "abstract"
+        ]
+      ]
+    },
+    {
+      "id": 2,
+      "ordered": [
+        [
+          "fixture/0",
+          "abstract"
+        ],
+        [
+          "fixture/2",
+          "abstract"
+        ],
+        [
+          "fixture/3",
+          "abstract"
+        ],
+        [
+          "fixture/0",
+          1
+        ],
+        [
+          "fixture/1",
+          "abstract"
+        ],
+        [
+          "fixture/1",
+          1
+        ],
+        [
+          "fixture/2",
+          1
+        ],
+        [
+          "fixture/3",
+          1
+        ]
+      ]
+    },
+    {
+      "id": 3,
+      "ordered": [
+        [
+          "fixture/3",
+          1
+        ],
+        [
+          "fixture/0",
+          "abstract"
+        ],
+        [
+          "fixture/2",
+          "abstract"
+        ],
+        [
+          "fixture/3",
+          "abstract"
+        ]
+      ]
+    },
+    {
+      "id": 4,
+      "ordered": [
+        [
+          "fixture/0",
+          "abstract"
+        ],
+        [
+          "fixture/2",
+          "abstract"
+        ],
+        [
+          "fixture/3",
+          "abstract"
+        ],
+        [
+          "fixture/0",
+          1
+        ],
+        [
+          "fixture/1",
+          "abstract"
+        ],
+        [
+          "fixture/1",
+          1
+        ],
+        [
+          "fixture/2",
+          1
+        ],
+        [
+          "fixture/3",
+          1
+        ]
+      ]
+    }
+  ],
+  "checksum": "019f4afc5a557a4a1171dbea1356370fab2f16b5e11523f004243b4f7212f409",
+  "mrr": 0.6607142857142857,
+  "recall": 1,
+  "ndcg": 0.7410657717261977
+}
