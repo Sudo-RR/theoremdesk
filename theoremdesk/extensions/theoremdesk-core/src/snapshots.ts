@@ -10,10 +10,10 @@ import { isValidProjectName } from './generator';
 interface Snapshot {
 	id: string; label: string; main: string; category: string; licence: string; origin: string;
 }
-interface Inspection { roots: string[]; files: number; size: number; excluded: string[]; digest: string }
+export interface Inspection { roots: string[]; files: number; size: number; excluded: string[]; digest: string }
 export interface GalleryItem extends vscode.QuickPickItem { action?: () => Promise<void> }
 
-export async function personal(context: vscode.ExtensionContext): Promise<GalleryItem[]> {
+export function snapshotRunner(context: vscode.ExtensionContext) {
 	const home = path.join(dataDirectory(process.platform, process.env, os.homedir()), 'templates-v1');
 	const python = path.join(vscode.env.appRoot, '..', 'tools', 'python', process.platform === 'win32' ? exe(process.platform,'python') : 'bin/python3');
 	async function run<T>(action: string, args: object = {}): Promise<T> {
@@ -22,6 +22,11 @@ export async function personal(context: vscode.ExtensionContext): Promise<Galler
 			{ windowsHide: true, timeout: 60000, maxBuffer: 8 * 1024 * 1024 });
 		return JSON.parse(stdout);
 	}
+	return {run,home};
+}
+
+export async function personal(context: vscode.ExtensionContext): Promise<GalleryItem[]> {
+	const {run,home}=snapshotRunner(context);
 	async function save(folder = false) {
 		const [uri] = await vscode.window.showOpenDialog({canSelectFiles: !folder, canSelectFolders: folder, canSelectMany: false,
 			filters: folder ? undefined : { Archive: ['zip'] }, title: 'Choose local LaTeX source' }) ?? [];

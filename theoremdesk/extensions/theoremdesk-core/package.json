@@ -97,6 +97,11 @@
 				"category": "TheoremDesk"
 			},
 			{
+				"command": "theoremdesk.tex",
+				"title": "Local LaTeX: Compiler, Build, Preview and Export",
+				"category": "TheoremDesk"
+			},
+			{
 				"command": "theoremdesk.overleaf",
 				"title": "Connect to Overleaf / Install Overleaf Workshop",
 				"category": "TheoremDesk"

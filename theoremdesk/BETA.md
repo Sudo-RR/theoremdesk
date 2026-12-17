@@ -23,3 +23,20 @@ Live gate open on Windows and Mac. Test fresh branded install, server login, two
 ## Personal templates
 
 New LaTeX Document → Browse Overleaf Gallery → create a project and download its source. Import a ZIP or folder, pick the actual root, review exclusions and save. My Templates keeps independent personal snapshots under templates-v1 in account data. Choose Use to create an independent folder. Review TeX, styles and assets before trusting or building. Open Source reveals managed files. Edit copies only. A changed digest blocks use and removal. Import permits 2,000 entries, 100 MiB and a limited source/asset allowlist. Check excluded dependencies manually. Never share a project without checking its contents and licence.
+
+## Native compiler matrix
+
+Local LaTeX opens the shared compiler selector and Workshop commands. Select the actual root file first. The bundled recipe reads .theoremdesk-tex.json beside it. External recipes remain user controlled. Use the compiler log to identify missing packages, repair from a verified distribution or configure a compatible external toolchain. No automatic installs. TeX runs with account privileges, with shell escape disabled in our recipe and bounded per-pass timeout/output. Only build reviewed trusted projects. ZIP export uses the snapshot allowlist. Review the entire workspace before sharing, particularly PDF and data files.
+
+Windows x64, TinyTeX-1 v2026.11, node scripts/qualify_tex.js with the bundled bin/windows folder. Timings include multipass compilation, with SyncTeX output checked on disk. One failing case yields exit 1.
+
+| Case | Clean ms | Repeat ms |
+|---|---:|---:|
+| Linked article | 538 | 350 |
+| BibTeX | 749 | 908 |
+| biblatex + Biber | missing style and executable | blocked |
+| XeLaTeX Latin accents | 4259 | 970 |
+| LuaLaTeX | 6250 | 2071 |
+| Beamer/TikZ | 2977 | 3147 |
+
+Pending live preview navigation, error recovery across editor restarts, font matrix, custom output directories, optional verified package packs, macOS/Linux and server comparison. The six small probes are smoke tests. Measure paper-scale projects separately.

@@ -113,6 +113,17 @@ def run(home, action, **args):
     safe(home).mkdir(parents=True, exist_ok=True)
     if action == "inspect":
         return scan(Path(args["source"]))
+    if action == "zip":
+        source, dest = Path(args["source"]), safe(Path(args["dest"]))
+        require(not dest.exists() and source not in dest.parents)
+        with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
+            tree = Path(tmp)/"project"
+            info = scan(source, tree)
+            require(info["digest"] == args["digest"])
+            archive = shutil.make_archive(str(Path(tmp)/"source"), "zip", tree)
+            require(not dest.exists())
+            Path(archive).rename(dest)
+        return info
     if action == "list":
         return [run(home, "read", id=p.name) for p in home.iterdir() if re.fullmatch("[a-f0-9]{32}", p.name)]
     creating = action == "save"
@@ -148,7 +159,7 @@ def run(home, action, **args):
         require(check["digest"] == meta["digest"] and not check["excluded"])
         shutil.rmtree(project)
         return True
-    require(action in ("save", "use", "export"))
+    require(action in ("save", "use"))
     dest = project if creating else safe(Path(args["dest"]))
     require(not dest.exists() and dest.parent.is_dir() and source.absolute() not in dest.absolute().parents)
     with tempfile.TemporaryDirectory(dir=dest.parent) as temp:

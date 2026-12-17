@@ -355,25 +355,37 @@ export function createAgentTools(ctx: AgentToolContext): AgentTool[] {
 				const file = insideProject(ctx.root, a.path);
 				const dir = path.dirname(file);
 				const name = path.basename(file, '.tex');
-				const latex = () => run(tex('pdflatex'), ['-interaction=nonstopmode', '-halt-on-error', '-file-line-error', name], dir, env, 180_000, signal);
-				let result = await latex();
-				if (result.code === 0 && /\\bibliography\{/.test(fs.readFileSync(file, 'utf8'))) {
-					const bib = await run(tex('bibtex'), [name], dir, env, 60_000, signal);
-					// A document that cites nothing yet makes bibtex exit with an
-					// error, though there is nothing wrong to fix.
-					if (bib.code > 1 && !/I found no \\citation commands/.test(bib.output)) {
-						return `bibtex failed:\n${bib.output.slice(-3000)}`;
+				if (!file.endsWith('.tex') || !name || /^[-&\\]|[\r\n"]/.test(name)) throw Error('Choose a safe .tex filename.');
+				const config = path.join(dir, '.theoremdesk-tex.json');
+				const {engine = 'pdflatex', backend = 'auto'} = fs.existsSync(config) ? JSON.parse(fs.readFileSync(config,'utf8')) : {};
+				if (!['pdflatex','lualatex','xelatex'].includes(engine) || !['auto','bibtex','biber','none'].includes(backend)) throw Error('Unsupported TeX configuration');
+				const output = (ext: string) => path.join(dir, name + ext);
+				const pdf = output('.pdf');
+				if (fs.existsSync(pdf) && !fs.lstatSync(pdf).isFile()) throw Error('Unsafe PDF output');
+				const previous = fs.existsSync(pdf) ? fs.readFileSync(pdf) : undefined;
+				const latex = () => run(tex(engine), ['-no-shell-escape','-synctex=1','-interaction=nonstopmode','-halt-on-error','-file-line-error',path.basename(file)], dir, env, 180_000, signal);
+				let success = false;
+				try {
+					let bibliography = false;
+					for (let pass = 0; pass < 5; pass++) {
+						signal?.throwIfAborted();
+						const result = await latex();
+						if (result.code !== 0) return 'Did not compile. Check engine and missing packages in the log.\n' + result.output.slice(-3000);
+						const aux = fs.existsSync(output('.aux')) ? fs.readFileSync(output('.aux'),'utf8') : '';
+						const bib = backend === 'auto' ? (/Please \(re\)run Biber/i.test(result.output) || /\\abx@aux@/.test(aux) ? 'biber' : /\\bibdata/.test(aux) ? 'bibtex' : 'none') : backend;
+						if (!pass && bib !== 'none') {
+							const built = await run(tex(bib), [name], dir, env, 60000, signal);
+							if (built.code && !/I found no \\citation commands/.test(built.output)) return bib + ' failed:\n' + built.output.slice(-3000);
+							bibliography = true;
+						}
+						if (pass >= (bibliography ? 2 : 1) && !/Rerun to get|Label\(s\) may have changed/i.test(result.output)) break;
+						if (pass === 4) return 'Labels did not converge after five passes.';
 					}
-					await latex();
-					result = await latex();
-				} else if (result.code === 0) {
-					// Resolve labels even without a bibliography, so refinement
-					// sees the final warnings rather than first-pass artefacts.
-					result = await latex();
-				}
-				if (result.code !== 0) {
-					const errors = result.output.split(/\r?\n/).filter((l) => /:\d+: |^! /.test(l));
-					return `Did not compile.\n${(errors.length ? errors : result.output.split(/\r?\n/).slice(-30)).join('\n')}`;
+					signal?.throwIfAborted();
+					success = fs.existsSync(pdf) && fs.statSync(pdf).size > 0;
+					if (!success) return 'Did not produce a PDF.';
+				} finally {
+					if (!success && previous && (!fs.existsSync(pdf) || fs.lstatSync(pdf).isFile())) fs.writeFileSync(pdf, previous);
 				}
 				const log = fs.existsSync(path.join(dir, `${name}.log`)) ? fs.readFileSync(path.join(dir, `${name}.log`), 'latin1') : '';
 				const warnings = log.split(/\r?\n/).filter((l) => /undefined|Warning:|Overfull|Underfull|multiply defined/.test(l)).slice(0, 30);

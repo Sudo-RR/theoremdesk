@@ -1,6 +1,6 @@
 // New LaTeX Document from Template, and Reference Style for a Journal.
 
-import { personal, GalleryItem } from './snapshots';
+import { personal, GalleryItem, snapshotRunner, Inspection } from './snapshots';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
@@ -213,4 +213,54 @@ export async function connectOverleaf(): Promise<void> {
 	} catch {
 		await vscode.window.showWarningMessage('Check extension compatibility and network access, then open Overleaf Workshop from the Activity Bar or Extensions.');
 	}
+}
+
+export async function localTex(context: vscode.ExtensionContext): Promise<void> {
+	const uri = vscode.window.activeTextEditor?.document.uri;
+	if (!uri || uri.scheme !== 'file' || !uri.fsPath.endsWith('.tex') || !vscode.workspace.isTrusted) {
+		void vscode.window.showWarningMessage('Open the main .tex file in a trusted local workspace.');
+		return;
+	}
+	const folder = path.dirname(uri.fsPath);
+	const commands: Record<string,string> = {
+		'Set TeX root directive':'addtexroot', 'Build':'build', 'Stop':'kill', 'Preview PDF':'view',
+		'Compiler log':'compilerlog','External or custom recipe':'recipes',
+	};
+	const action = await vscode.window.showQuickPick(['Choose compiler',...Object.keys(commands),'Reference style','Export PDF','Export source ZIP'],{title:'Local LaTeX • '+path.basename(uri.fsPath)});
+	if (!action) return;
+	if (action === 'Reference style') return setReferenceStyle(context);
+	if (commands[action]) {
+		if (['Build','External or custom recipe'].includes(action) && !await vscode.window.showWarningMessage('Run the selected Workshop recipe? Review project settings and scripts first. TeX has your account permissions.',{modal:true},'Run')) return;
+		await vscode.commands.executeCommand('latex-workshop.'+commands[action]);
+		return;
+	}
+	try {
+		if (action.startsWith('Export')) {
+			const pdf = action === 'Export PDF';
+			const dest = await vscode.window.showSaveDialog({filters:pdf?{PDF:['pdf']}:{ZIP:['zip']}});
+			if (dest?.scheme !== 'file') return;
+			if (pdf) return fs.copyFileSync(uri.fsPath.slice(0,-4)+'.pdf',dest.fsPath,fs.constants.COPYFILE_EXCL);
+			const {run} = snapshotRunner(context);
+			const source = vscode.workspace.getWorkspaceFolder(uri)?.uri.fsPath ?? folder;
+			const info = await run<Inspection>('inspect',{source});
+			if (await vscode.window.showWarningMessage(`Export ${info.files} allowed files from ${source}? Review for private content before sharing.`,{modal:true,detail:'Excluded: '+info.excluded.join(', ')},'Export')) {
+				await run('zip',{source,dest:dest.fsPath,digest:info.digest});
+			}
+			return;
+		}
+		const engine = await vscode.window.showQuickPick(['pdflatex','xelatex','lualatex'],{title:'Bundled recipe • main file folder'});
+		if (!engine) return;
+		const backend = await vscode.window.showQuickPick(['auto','bibtex','biber','none'],{title:'Bibliography'});
+		if (!backend) return;
+		const bin = path.join(vscode.env.appRoot,'..','tools','tinytex','bin');
+		for (const tool of [engine,backend].filter(t=>!['none','auto'].includes(t))) {
+			if (!fs.readdirSync(bin).some(d=>fs.existsSync(path.join(bin,d,process.platform==='win32'?tool+'.exe':tool)))) throw Error(tool+' missing. Repair the toolchain or select a configured external recipe.');
+		}
+		const target = path.join(folder,'.theoremdesk-tex.json');
+		if (fs.existsSync(target) && (!fs.lstatSync(target).isFile() || !await vscode.window.showWarningMessage('Replace '+target+'?',{modal:true},'Replace'))) return;
+		const tmp = target+'.'+Date.now();
+		fs.writeFileSync(tmp, JSON.stringify({engine,backend}),{flag:'wx'});
+		fs.renameSync(tmp,target);
+		void vscode.window.showInformationMessage('Saved for the TheoremDesk recipe. Explicit Workshop recipes still take precedence.');
+	} catch (e) { void vscode.window.showErrorMessage((e as Error).message); }
 }
