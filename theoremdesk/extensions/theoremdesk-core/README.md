@@ -209,14 +209,14 @@ Among models that fit a laptop, Qwen3.5-9B leads published maths and physics ben
 
 ### The Library: your literature database
 
-The **Library** view (in the ⊢ sidebar) holds papers read in full, on your machine, shared by all your projects:
+The **Library** view holds indexed evidence on this computer, shared by all projects.
 
-- **Adding papers:** **+** in the Literature view adds a paper to your `.bib` and to the library (`theoremdesk.library.addCitedPapers`). **Add the Bibliography** reads every paper your `.bib` files cite by arXiv ID or DOI. **Add PDFs** takes local files. A paper's text comes from its free PDF (arXiv, or an open-access link), read with the bundled Python's `pypdf`; without one, its abstract is indexed instead, and the view says so.
+- **Adding papers:** **+** in the Literature view adds a paper to your `.bib`. Library import is separate unless you enable `theoremdesk.library.addCitedPapers`. **Add the Bibliography** reads every paper your `.bib` files cite by arXiv ID or DOI. **Add PDFs** takes local files. A paper's text comes from its free PDF (arXiv, or an open-access link), read with the bundled Python's `pypdf`; without one, its abstract is indexed instead, and the view says so.
 - **Indexing:** the text is split into passages of about 1,200 characters at sentence ends, overlapping slightly. Each is embedded with Qwen3-Embedding-0.6B, together with the paper's title and abstract. On a laptop with integrated graphics a 20-page paper takes about 30 seconds.
-- **Search the Library** finds passages by meaning, not keywords, at most three per paper, dropping passages far less relevant than the best. Picking one opens the paper at that page.
-- **Ask the Library** answers a question with the local agent model from the closest passages only. Every claim cites its source by number, and the answer lists each source with its paper and page, linked. If the sources don't answer the question, the answer says so. An answer citing a source it wasn't given is flagged.
+- **Search the Library** supports selected papers, the project bibliography or all indexed work. Choose lexical search for offline use without a running model. Dense and experimental hybrid modes are also available.
+- **Ask the Library** uses local chat. Inspect physical PDF pages or abstracts and review citation changes in an existing bibliography and manuscript. Check every claim yourself.
 
-The library is stored in TheoremDesk's data folder (`library/`: `papers.json`, `chunks.jsonl`, `vectors.f32`), written atomically. Damaged files are set aside rather than silently lost.
+The account library keeps checksum-validated generations and managed copies of PDFs. Removing an entry leaves historical snapshots on disk. Use Rebuild Library Embeddings when migrating a legacy index.
 
 ### The Agent
 

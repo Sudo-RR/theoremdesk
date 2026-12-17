@@ -8,7 +8,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import * as vscode from 'vscode';
-import { displayName, indexBib, Paper } from './literature';
+import { displayName, indexBib, Paper, parseArxivId, parseDoi } from './literature';
 import { checkPdf, retain, downloadPdf, Library, LibraryPaper, pdfPages, pdfUrl, SearchHit } from './library';
 import { LocalAiService } from './localAiService';
 import { hash } from './corpus';
@@ -87,13 +87,23 @@ export class LibraryView implements vscode.TreeDataProvider<Item>, vscode.Dispos
 
 	/** Read a paper's text (its free PDF, else its abstract) and index it. */
 	private async ingest(paper: Paper & { file?: string }, pdfFile?: string): Promise<LibraryPaper> {
+		return vscode.window.withProgress({location:vscode.ProgressLocation.Notification,title:'Indexing '+shorten(paper.title),cancellable:true},async(_,token)=>{
+			const controller=new AbortController();
+			const cancel=token.onCancellationRequested(()=>controller.abort());
+			try {return await this.indexPaper(paper,pdfFile,controller.signal);}
+			finally {cancel.dispose();}
+		});
+	}
+
+	private async indexPaper(paper: Paper & {file?:string},pdfFile:string|undefined,signal:AbortSignal):Promise<LibraryPaper> {
 		let pages: string[] | undefined;
 		let file = pdfFile;
 		const url = pdfFile ? undefined : pdfUrl(paper);
 		if (url) {
 			try {
-				file = await downloadPdf(url);
+				file = await downloadPdf(url,fetch,signal);
 			} catch {
+				signal.throwIfAborted();
 				file = undefined; // fall back to the abstract
 			}
 		}
@@ -102,9 +112,10 @@ export class LibraryView implements vscode.TreeDataProvider<Item>, vscode.Dispos
 			try {
 				checkPdf(file);
 				const managed = retain(this.library.dir,fs.readFileSync(file),'pdf');
-				pages = await pdfPages(python, script, managed);
+				pages = await pdfPages(python, script, managed,signal);
 				paper = {...paper,file:managed};
 			} catch (err) {
+				signal.throwIfAborted();
 				if (!paper.abstract) throw err;
 				void vscode.window.showWarningMessage('Unreadable PDF. Indexing the abstract only.');
 			} finally {
@@ -113,11 +124,12 @@ export class LibraryView implements vscode.TreeDataProvider<Item>, vscode.Dispos
 				}
 			}
 		}
+		signal.throwIfAborted();
 		const embedder = await this.ai.client('embedding');
 		return this.library.add(paper, pages, embedder, (done, total) => {
 			this.busy = `Indexing ${shorten(paper.title)} (${done}/${total})`;
 			this.refresh();
-		});
+		},signal);
 	}
 
 	private enqueue<T>(label: string, work: () => Promise<T>): Promise<T> {
@@ -155,9 +167,22 @@ export class LibraryView implements vscode.TreeDataProvider<Item>, vscode.Dispos
 	}
 
 	/** Add every paper the project's .bib files cite (by arXiv ID or DOI). */
+	async addIdentifier() {
+		const value=await vscode.window.showInputBox({title:'Look up online',prompt:'arXiv identifier, URL or DOI'});
+		if(!value) return;
+		const paper=await lookupPaper(createSources(),value);
+		if(!paper) {void vscode.window.showWarningMessage('No matching bibliographic record found.');return;}
+		const version=parseDoi(value)?undefined:parseArxivId(value)?.version;
+		if(version && version!==paper.version) {
+			paper.version=version;
+			paper.abstract=''; // a more recent abstract is not evidence for this revision
+		}
+		if(await vscode.window.showInformationMessage(paper.title,{modal:true,detail:'Download available PDF or index the abstract locally? '+(paper.doi??paper.arxivId??'')},'Add')) await this.addPaper(paper);
+	}
+
 	async addBibliography(): Promise<void> {
 		const files = await vscode.workspace.findFiles('**/*.bib', '**/{node_modules,.lake,build}/**', 20);
-		const bib = files.map((f) => fs.readFileSync(f.fsPath, 'utf8')).join('\n');
+		const bib = files.filter(f=>f.scheme==='file').map((f) => fs.readFileSync(f.fsPath, 'utf8')).join('\n');
 		const index = indexBib(bib);
 		const ids = [...[...index.eprints].map((id) => `arXiv:${id}`), ...[...index.dois].map((doi) => `doi:${doi}`)];
 		const missing = ids.filter((id) => !this.library.has(id.startsWith('arXiv:') ? { arxivId: id.slice(6) } : { doi: id.slice(4) }));

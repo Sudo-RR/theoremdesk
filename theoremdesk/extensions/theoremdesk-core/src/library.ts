@@ -125,10 +125,10 @@ export function chunkPages(pages: string[], size = 1200, overlap = 200): { page:
 }
 
 /** The text of a PDF, page by page, using the bundled Python and pypdf. */
-export function pdfPages(python: string, script: string, pdf: string): Promise<string[]> {
+export function pdfPages(python: string, script: string, pdf: string, signal?:AbortSignal): Promise<string[]> {
 	return new Promise((resolve, reject) => {
 		checkPdf(pdf);
-		execFile(python, ['-I', script, pdf], { maxBuffer: 256 * 1024 * 1024, windowsHide: true, timeout: 120_000 }, (error, stdout, stderr) => {
+		execFile(python, ['-I', script, pdf], { signal, maxBuffer: 256 * 1024 * 1024, windowsHide: true, timeout: 120_000 }, (error, stdout, stderr) => {
 			if (error) {
 				reject(new Error(stderr.trim() || error.message));
 				return;
@@ -145,7 +145,8 @@ export function pdfPages(python: string, script: string, pdf: string): Promise<s
 /** Where a paper's PDF can be fetched freely: arXiv, or an open-access link. */
 export function pdfUrl(paper: Paper): string | undefined {
 	if (paper.arxivId) {
-		return `https://arxiv.org/pdf/${paper.arxivId}`;
+		const version=paper.version && /^v\d+$/.test(paper.version) && !/v\d+$/.test(paper.arxivId)?paper.version:'';
+		return `https://arxiv.org/pdf/${paper.arxivId}${version}`;
 	}
 	return paper.pdfUrl;
 }
@@ -160,10 +161,10 @@ export function checkPdf(file:string) {
 	if (prefix.toString() !== '%PDF-') throw Error('Invalid PDF signature');
 }
 
-export async function downloadPdf(url: string, fetchImpl: typeof fetch = fetch): Promise<string> {
+export async function downloadPdf(url: string, fetchImpl: typeof fetch = fetch, signal?:AbortSignal): Promise<string> {
 	const u = new URL(url);
 	if (u.protocol !== 'https:' || u.username || u.password || u.port || !['arxiv.org','www.arxiv.org','export.arxiv.org','link.springer.com','journals.aps.org','www.nature.com'].includes(u.hostname) && !(fetchImpl!==fetch && u.hostname==='x.test')) throw Error('Use a local copy for this PDF host');
-	const response = await fetchImpl(url, { signal:AbortSignal.timeout(30000),redirect:'error', headers: { 'User-Agent': 'TheoremDesk (literature search)' } });
+	const response = await fetchImpl(url, { signal:signal ? AbortSignal.any([signal,AbortSignal.timeout(30000)]) : AbortSignal.timeout(30000),redirect:'error', headers: { 'User-Agent': 'TheoremDesk (literature search)' } });
 	if (!response.ok) {
 		throw new Error(`${new URL(url).host} answered ${response.status}`);
 	}
@@ -220,6 +221,7 @@ export class Library {
 	private index?:Index;
 	private head = 0;
 	private fingerprint = '';
+	get modelFingerprint() { return this.fingerprint; }
 	warning?: string;
 
 	private load() {
@@ -240,7 +242,7 @@ export class Library {
 	}
 
 	private save(c:Corpus, expected=this.head) {
-		if (this.warning && !this.papers.size || expected !== this.head) throw Error('Library unavailable or changed. Reload and retry.');
+		if ((this.warning && !this.papers.size) || expected !== this.head) throw Error('Library unavailable or changed. Reload and retry.');
 		try {commit(this.dir,expected,c);} catch (e) {this.load(); throw e;}
 		this.head++;
 		this.install(c);

@@ -46,7 +46,7 @@ export function activate(context: vscode.ExtensionContext): { testing: object } 
 		vscode.commands.registerCommand('theoremdesk.literature.recommend', () => literature.recommend()),
 		vscode.commands.registerCommand('theoremdesk.literature.add', async (item) => {
 			const added = await literature.add(item);
-			if (added && vscode.workspace.getConfiguration('theoremdesk.library').get('addCitedPapers', true)) {
+			if (added && vscode.workspace.getConfiguration('theoremdesk.library').get('addCitedPapers', false)) {
 				void library?.addPaper(item, true);
 			}
 		}),
@@ -132,6 +132,7 @@ export function activate(context: vscode.ExtensionContext): { testing: object } 
 		vscode.commands.registerCommand('theoremdesk.library.rebuild', () => lib.rebuild()),
 		vscode.commands.registerCommand('theoremdesk.library.search', () => lib.search()),
 		vscode.commands.registerCommand('theoremdesk.library.addBibliography', () => lib.addBibliography()),
+		vscode.commands.registerCommand('theoremdesk.library.addIdentifier', () => lib.addIdentifier()),
 		vscode.commands.registerCommand('theoremdesk.library.addPdf', () => lib.addPdf()),
 		vscode.commands.registerCommand('theoremdesk.library.addPaper', (item) => lib.addPaper(item)),
 		vscode.commands.registerCommand('theoremdesk.library.remove', (item) => lib.remove(item)),

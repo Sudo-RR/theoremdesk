@@ -429,7 +429,7 @@ export class StartupWizard {
 	<label class="row">Location</label>
 	<div class="query"><input type="text" id="parent"><button class="secondary" id="browse">Choose...</button></div>
 	<div class="checks">
-		<label><input type="checkbox" id="library" checked> Read the chosen papers into the Library (full text when free), so you can search them and ask questions</label>
+		<label><input type="checkbox" id="library"> Read the chosen papers into the Library (full text when free), so you can search them and ask questions</label>
 		<label><input type="radio" name="open" value="this" checked> Open the project in this window</label>
 		<label><input type="radio" name="open" value="new"> Open it in a new window</label>
 	</div>
@@ -582,7 +582,7 @@ export async function finishWizard(
 			for (const p of pending.library) {
 				await library.addPaper(p, true);
 			}
-			void vscode.window.showInformationMessage(`The ${pending.library.length} chosen papers are in your Library: search them or ask questions from the Library view.`);
+			void vscode.window.showInformationMessage(`Finished processing ${pending.library.length} selected papers. Check Library for indexed records.`);
 		})();
 	}
 	const draft = 'Draft the Introduction';

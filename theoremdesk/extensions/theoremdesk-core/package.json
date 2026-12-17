@@ -202,6 +202,11 @@
 				"icon": "$(references)"
 			},
 			{
+				"command": "theoremdesk.library.addIdentifier",
+				"title": "Add to Library by DOI or arXiv ID (Online)",
+				"category": "TheoremDesk"
+			},
+			{
 				"command": "theoremdesk.library.addPdf",
 				"title": "Add PDFs to the Library...",
 				"category": "TheoremDesk",
@@ -358,7 +363,7 @@
 			},
 			{
 				"view": "theoremdesk.library",
-				"contents": "Your literature database, on this computer. Papers are read in full (their free PDF, else the abstract), so you can search them by meaning and ask questions answered with citations to the paper and page.\n[Add the Bibliography](command:theoremdesk.library.addBibliography)\n[Add PDFs](command:theoremdesk.library.addPdf)\nPapers you add to a .bib with + join the library automatically."
+				"contents": "Your literature database, on this computer. Papers are read in full (their free PDF, else the abstract), so you can search them by meaning and ask questions answered with citations to the paper and page.\n[Add the Bibliography](command:theoremdesk.library.addBibliography)\n[Add PDFs](command:theoremdesk.library.addPdf)\n[Look up a DOI or arXiv ID online](command:theoremdesk.library.addIdentifier)"
 			}
 		],
 		"menus": {
@@ -723,7 +728,8 @@
 				},
 				"theoremdesk.library.addCitedPapers": {
 					"type": "boolean",
-					"default": true,
+					"scope": "application",
+					"default": false,
 					"markdownDescription": "When you add a paper to a `.bib` from the Literature view, also read it into the library (its free PDF, else its abstract)."
 				},
 				"theoremdesk.agent.provider": {
