@@ -9,7 +9,7 @@ import * as os from 'os';
 import * as path from 'path';
 import * as vscode from 'vscode';
 import { displayName, indexBib, Paper } from './literature';
-import { downloadPdf, Library, LibraryPaper, pdfPages, pdfUrl, SearchHit } from './library';
+import { retain, downloadPdf, Library, LibraryPaper, pdfPages, pdfUrl, SearchHit } from './library';
 import { LocalAiService } from './localAiService';
 import { askLibrary } from './rag';
 import { createSources, lookupPaper } from './sources';
@@ -67,7 +67,7 @@ export class LibraryView implements vscode.TreeDataProvider<Item>, vscode.Dispos
 		if (item) {
 			return [];
 		}
-		const notes: Item[] = this.busy ? [{ kind: 'note', label: this.busy }] : [];
+		const notes: Item[] = this.library.warning ? [{kind:'note',label:this.library.warning}] : this.busy ? [{ kind: 'note', label: this.busy }] : [];
 		const papers = this.library.list().map((paper): Item => ({ kind: 'paper', paper }));
 		return [...notes, ...papers];
 	}
@@ -96,7 +96,12 @@ export class LibraryView implements vscode.TreeDataProvider<Item>, vscode.Dispos
 		if (file) {
 			const { python, script } = this.python();
 			try {
-				pages = await pdfPages(python, script, file);
+				const managed = retain(this.library.dir,fs.readFileSync(file),'pdf');
+				pages = await pdfPages(python, script, managed);
+				paper = {...paper,file:managed};
+			} catch (err) {
+				if (!paper.abstract) throw err;
+				void vscode.window.showWarningMessage('Unreadable PDF. Indexing the abstract only.');
 			} finally {
 				if (!pdfFile) {
 					fs.rmSync(path.dirname(file), { recursive: true, force: true });
@@ -186,9 +191,15 @@ export class LibraryView implements vscode.TreeDataProvider<Item>, vscode.Dispos
 		);
 	}
 
+	async rebuild() {
+		await this.enqueue('Rebuilding embeddings',async()=>this.library.rebuild(await this.ai.client('embedding')));
+	}
+
 	async addPdf(): Promise<void> {
 		const picked = await vscode.window.showOpenDialog({ canSelectMany: true, filters: { PDF: ['pdf'] }, title: 'Add PDFs to the library' });
+		if ((picked?.length??0)>25) throw Error('Select up to 25 PDFs at once');
 		for (const uri of picked ?? []) {
+			if (uri.scheme !== 'file' || fs.statSync(uri.fsPath).size > 64*1024*1024) throw Error('Choose local PDFs up to 64 MiB');
 			const file = uri.fsPath;
 			const title = await vscode.window.showInputBox({ title: `Title of ${path.basename(file)}`, value: path.basename(file, '.pdf').replace(/[_-]+/g, ' ') });
 			if (!title) {

@@ -143,16 +143,19 @@ test('a failed embedding leaves the library unchanged; a changed model is refuse
 	}
 });
 
-test('damaged library files are set aside, not silently lost', async () => {
+test('damaged library files remain available for recovery', async () => {
 	const base = tmp();
 	const dir = path.join(base, 'library');
 	try {
 		const lib = new L.Library(dir);
 		await lib.add(attention, undefined, fakeEmbedder());
-		fs.writeFileSync(path.join(dir, 'vectors.f32'), Buffer.alloc(12));
+		const damaged = path.join(dir,'generation-1','vectors.f32');
+		fs.writeFileSync(damaged, Buffer.alloc(12));
 		const reopened = new L.Library(dir);
 		assert.deepEqual(reopened.size, { papers: 0, passages: 0 });
-		assert.ok(fs.readdirSync(base).some((f) => f.startsWith('library.damaged-')));
+		assert.match(reopened.warning,/damaged/);
+		assert.equal(fs.statSync(damaged).size,12);
+		await assert.rejects(reopened.add(attention,undefined,fakeEmbedder()),/unavailable/);
 	} finally {
 		fs.rmSync(base, { recursive: true, force: true });
 	}
@@ -191,4 +194,49 @@ test('downloadPdf accepts only PDFs', async () => {
 	await assert.rejects(L.downloadPdf('https://x.test/c', async () => new Response('', { status: 403 })), /answered 403/);
 	assert.equal(L.pdfUrl({ arxivId: 'hep-th/9711200' }), 'https://arxiv.org/pdf/hep-th/9711200');
 	assert.equal(L.pdfUrl({ doi: '10.x/y' }), undefined);
+});
+
+test('optimistic commits reject concurrent writers and recover the previous generation', async t=>{
+	const dir=tmp(), a=new L.Library(dir), b=new L.Library(dir), e=fakeEmbedder();
+	t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+	await a.add(attention,undefined,e);
+	await assert.rejects(b.add(pendulum,pendulumPages,e),/another window/);
+	await b.add(pendulum,pendulumPages,e);
+	fs.writeFileSync(path.join(dir,'generation-2','manifest.json'),'{}');
+	const old=new L.Library(dir);
+	assert.equal(old.size.papers,1);
+	assert.ok(old.has(attention));
+	assert.match(old.warning,/Recovered/);
+});
+
+test('v1 backup survives rebuild, cancellation, vector rejection and fingerprint mismatch', async t=>{
+	const dir=tmp(), e=fakeEmbedder(), key=L.paperKey(attention);
+	t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+	fs.writeFileSync(path.join(dir,'papers.json'),JSON.stringify({version:1,dim:2,papers:[{...attention,key,added:'2025',chunks:1}]}));
+	fs.writeFileSync(path.join(dir,'chunks.jsonl'),JSON.stringify({paper:key,text:attention.abstract}));
+	fs.writeFileSync(path.join(dir,'vectors.f32'),Buffer.from(new Float32Array([1,0]).buffer));
+	const lib=new L.Library(dir);
+	await lib.rebuild(e);
+	assert.equal(fs.statSync(path.join(dir,'vectors.f32')).size,8);
+	await assert.rejects(lib.add(pendulum,pendulumPages,{...e,fingerprint:'different'}),/changed/);
+	await assert.rejects(lib.add(pendulum,pendulumPages,e,undefined,AbortSignal.abort()));
+	for(const n of [0,NaN,Infinity]) await assert.rejects(lib.rebuild({embed:async()=>[Float32Array.of(n)]}),/Invalid/);
+	assert.equal(new L.Library(dir).size.papers,1);
+});
+
+test('stable passage IDs, distinct file bytes and incremental embedding reuse',async t=>{
+	const dir=tmp(), lib=new L.Library(dir), e=fakeEmbedder();
+	t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+	for(const i of [1,2]) {
+		const file=path.join(dir,String(i),'notes.pdf');
+		fs.mkdirSync(path.dirname(file));
+		fs.writeFileSync(file,'%PDF-'+i);
+		await lib.add({...pendulum,arxivId:undefined,file},pendulumPages,e);
+	}
+	assert.equal(lib.size.papers,2);
+	assert.equal(e.calls,1);
+	const [hit]=await lib.search('turning points',e);
+	assert.equal(hit.chunk.kind,'pdf');
+	assert.equal(hit.chunk.id.length,64);
+	await assert.rejects(L.downloadPdf('http://127.0.0.1'),/local copy/);
 });

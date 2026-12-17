@@ -40,3 +40,9 @@ Windows x64, TinyTeX-1 v2026.11, node scripts/qualify_tex.js with the bundled bi
 | Beamer/TikZ | 2977 | 3147 |
 
 Pending live preview navigation, error recovery across editor restarts, font matrix, custom output directories, optional verified package packs, macOS/Linux and server comparison. The six small probes are smoke tests. Measure paper-scale projects separately.
+
+## Library storage
+
+Account library/generation-N contains immutable metadata, chunk lines and float32 rows. A writer validates counts and nonzero finite vectors, flushes data and a SHA-256 manifest, then renames its private stage into the next number. A competing writer fails and reloads instead of overwriting. Readers validate the latest complete snapshot and retry older ones on corruption. The root v1 files stay intact. Use Rebuild Library Embeddings for unknown v1 or changed model pins. Exact input reuse applies within a compatible generation. The fingerprint records model file/pin, query instruction and preprocessing, with dimension stored separately.
+
+Raw pages and managed PDFs live under sources by content hash. Replacements keep older evidence in prior generations. Removal unlists a paper, so historical files still occupy space and contain private data. No automatic pruning yet. Back up account data before maintenance. Checksums detect accidental corruption and do not authenticate hostile local writers. Large synchronous snapshot writes and power-loss durability still need stress testing. PDF fetch permits a limited HTTPS host list without redirects, 64 MiB, 30 seconds. Use an authorised local download for other hosts. pypdf runs isolated with time and output bounds but no OS sandbox. Scans and complex equations need visual review.

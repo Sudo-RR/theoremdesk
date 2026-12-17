@@ -21,12 +21,18 @@ def main() -> int:
         reader = PdfReader(sys.argv[1])
         if reader.is_encrypted:
             reader.decrypt("")  # many papers are "encrypted" with an empty password
+        if len(reader.pages) > 1500:
+            raise ValueError("PDF exceeds 1500 pages")
         pages = []
+        total = 0
         for page in reader.pages:
             try:
                 pages.append(page.extract_text() or "")
             except Exception:  # one bad page shouldn't lose the paper
                 pages.append("")
+            total += len(pages[-1])
+            if total > 12_000_000:
+                raise ValueError("PDF text exceeds limit")
     except Exception as error:
         print(f"couldn't read the PDF: {error}", file=sys.stderr)
         return 1

@@ -129,6 +129,7 @@ export function activate(context: vscode.ExtensionContext): { testing: object } 
 		lib,
 		vscode.window.registerTreeDataProvider('theoremdesk.library', lib),
 		vscode.commands.registerCommand('theoremdesk.library.ask', () => lib.ask()),
+		vscode.commands.registerCommand('theoremdesk.library.rebuild', () => lib.rebuild()),
 		vscode.commands.registerCommand('theoremdesk.library.search', () => lib.search()),
 		vscode.commands.registerCommand('theoremdesk.library.addBibliography', () => lib.addBibliography()),
 		vscode.commands.registerCommand('theoremdesk.library.addPdf', () => lib.addPdf()),

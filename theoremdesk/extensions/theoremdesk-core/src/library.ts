@@ -4,11 +4,8 @@
 // and is shared by every project. Free of the `vscode` API so it can be
 // tested with plain Node.
 //
-// On disk (library/):
-//   papers.json   metadata of each paper, and how its text was obtained
-//   chunks.jsonl  one passage per line: {paper, page, text}
-//   vectors.f32   one embedding per passage, float32, in the same order
-
+// See corpus.ts for atomic generation storage.
+import { commit, recover, hash, norm, Corpus } from './corpus';
 import { execFile } from 'child_process';
 import * as fs from 'fs';
 import * as os from 'os';
@@ -17,10 +14,16 @@ import { displayName, Paper } from './literature';
 import { embeddingQuery } from './llm';
 
 export interface Embedder {
+	fingerprint?: string;
+	model?: string;
 	embed(texts: string[], signal?: AbortSignal): Promise<Float32Array[]>;
 }
 
 export interface LibraryPaper {
+	revisionId?: string;
+	version?: string;
+	sourceHash?: string;
+	rawFile?: string;
 	key: string;
 	title: string;
 	authors: string[];
@@ -40,6 +43,10 @@ export interface LibraryPaper {
 }
 
 export interface Chunk {
+	id?: string;
+	revisionId?: string;
+	kind?: 'pdf' | 'abstract' | 'metadata';
+	extractionVersion?: string;
 	paper: string;
 	/** 1-based page, for PDFs. */
 	page?: number;
@@ -59,6 +66,10 @@ export function paperKey(p: { arxivId?: string; doi?: string; title?: string; fi
 	}
 	if (p.doi) {
 		return `doi:${p.doi.toLowerCase()}`;
+	}
+	if (p.file && fs.existsSync(p.file)) {
+		checkPdf(p.file);
+		return 'sha256:'+hash(fs.readFileSync(p.file));
 	}
 	if (p.file) {
 		return `file:${path.basename(p.file).toLowerCase()}`;
@@ -83,6 +94,7 @@ export function cleanText(text: string): string {
  * across a boundary is still found.
  */
 export function chunkPages(pages: string[], size = 1200, overlap = 200): { page: number; text: string }[] {
+	if (!Number.isInteger(size) || size<40 || !Number.isInteger(overlap) || overlap<0 || overlap>=size*0.6) throw Error('Invalid passage limits');
 	const out: { page: number; text: string }[] = [];
 	pages.forEach((raw, i) => {
 		const text = cleanText(raw);
@@ -97,7 +109,7 @@ export function chunkPages(pages: string[], size = 1200, overlap = 200): { page:
 				}
 			}
 			const passage = text.slice(start, end).trim();
-			if (passage.replace(/\s/g, '').length >= 40) {
+			if (passage.replace(/\s/g, '').length >= 40 || (start > 0 && end === text.length) || /\(\d+(?:\.\d+)*\)/.test(passage)) {
 				out.push({ page: i + 1, text: passage });
 			}
 			if (end >= text.length) {
@@ -112,6 +124,7 @@ export function chunkPages(pages: string[], size = 1200, overlap = 200): { page:
 /** The text of a PDF, page by page, using the bundled Python and pypdf. */
 export function pdfPages(python: string, script: string, pdf: string): Promise<string[]> {
 	return new Promise((resolve, reject) => {
+		checkPdf(pdf);
 		execFile(python, ['-I', script, pdf], { maxBuffer: 256 * 1024 * 1024, windowsHide: true, timeout: 120_000 }, (error, stdout, stderr) => {
 			if (error) {
 				reject(new Error(stderr.trim() || error.message));
@@ -134,12 +147,34 @@ export function pdfUrl(paper: Paper): string | undefined {
 	return paper.pdfUrl;
 }
 
+const MAX_PDF = 64 * 1024 * 1024;
+export function checkPdf(file:string) {
+	const stat = fs.lstatSync(file);
+	if (!stat.isFile() || stat.size > MAX_PDF) throw Error('Select a regular PDF up to 64 MiB');
+	const fd = fs.openSync(file,'r');
+	const prefix = Buffer.alloc(5);
+	try {fs.readSync(fd,prefix,0,5,0);} finally {fs.closeSync(fd);}
+	if (prefix.toString() !== '%PDF-') throw Error('Invalid PDF signature');
+}
+
 export async function downloadPdf(url: string, fetchImpl: typeof fetch = fetch): Promise<string> {
-	const response = await fetchImpl(url, { headers: { 'User-Agent': 'TheoremDesk (literature search)' } });
+	const u = new URL(url);
+	if (u.protocol !== 'https:' || u.username || u.password || u.port || !['arxiv.org','www.arxiv.org','export.arxiv.org','link.springer.com','journals.aps.org','www.nature.com'].includes(u.hostname) && !(fetchImpl!==fetch && u.hostname==='x.test')) throw Error('Use a local copy for this PDF host');
+	const response = await fetchImpl(url, { signal:AbortSignal.timeout(30000),redirect:'error', headers: { 'User-Agent': 'TheoremDesk (literature search)' } });
 	if (!response.ok) {
 		throw new Error(`${new URL(url).host} answered ${response.status}`);
 	}
-	const bytes = Buffer.from(await response.arrayBuffer());
+	if (!response.body || Number(response.headers.get('content-length'))>MAX_PDF) throw Error('Missing or oversized PDF');
+	const blocks:Uint8Array[] = [];
+	let length=0;
+	const reader=response.body.getReader();
+	while (true) {
+		const {done,value}=await reader.read();
+		if (done) break;
+		if ((length+=value.length)>MAX_PDF) {await reader.cancel(); throw Error('Oversized PDF');}
+		blocks.push(value);
+	}
+	const bytes = Buffer.concat(blocks);
 	if (bytes.subarray(0, 5).toString('latin1') !== '%PDF-') {
 		throw new Error(`${url} isn't a PDF`);
 	}
@@ -150,6 +185,24 @@ export async function downloadPdf(url: string, fetchImpl: typeof fetch = fetch):
 }
 
 const BATCH = 16;
+function fingerprint(e: Embedder) {
+	return [e.fingerprint ?? e.model ?? 'test', 'cosine-v1', embeddingQuery(''), 'title-body-v1'].join('|');
+}
+function input(c: Chunk, title:string) { return c.page ? title+'\n'+c.text : c.text; }
+export function retain(dir:string, data:Buffer, ext: 'pdf'|'json') {
+	const root = path.join(dir,'sources');
+	fs.mkdirSync(root,{recursive:true});
+	const target = path.join(root, hash(data)+'.'+ext);
+	if (!fs.existsSync(target)) {
+		const stage = fs.mkdtempSync(path.join(root,'.tmp-'));
+		try {
+			fs.writeFileSync(path.join(stage,'data'),data);
+			fs.renameSync(path.join(stage,'data'),target);
+		} finally { fs.rmSync(stage,{recursive:true,force:true}); }
+	}
+	if (hash(fs.readFileSync(target)) !== hash(data)) throw Error('Source checksum mismatch');
+	return target;
+}
 
 export class Library {
 	private papers = new Map<string, LibraryPaper>();
@@ -161,51 +214,44 @@ export class Library {
 		this.load();
 	}
 
-	private file(name: string): string {
-		return path.join(this.dir, name);
+	private head = 0;
+	private fingerprint = '';
+	warning?: string;
+
+	private load() {
+		const state = recover(this.dir);
+		this.head = state.head;
+		this.warning = state.damaged ? 'Library damaged. Originals preserved. Restore a valid backup before indexing.' :
+			state.id !== state.head ? 'Recovered an earlier library generation.' : undefined;
+		if (state.corpus) this.install(state.corpus);
 	}
 
-	private load(): void {
-		try {
-			const meta = JSON.parse(fs.readFileSync(this.file('papers.json'), 'utf8')) as { dim: number; papers: LibraryPaper[] };
-			this.dim = meta.dim;
-			this.papers = new Map(meta.papers.map((p) => [p.key, p]));
-			this.chunks = fs
-				.readFileSync(this.file('chunks.jsonl'), 'utf8')
-				.split('\n')
-				.filter(Boolean)
-				.map((l) => JSON.parse(l) as Chunk);
-			const raw = fs.readFileSync(this.file('vectors.f32'));
-			const all = new Float32Array(raw.buffer, raw.byteOffset, raw.byteLength / 4);
-			this.vectors = this.chunks.map((_, i) => all.slice(i * this.dim, (i + 1) * this.dim));
-			if (this.vectors.length !== this.chunks.length || this.chunks.length * this.dim !== all.length) {
-				throw new Error('the library files disagree');
-			}
-		} catch (error) {
-			if (fs.existsSync(this.file('papers.json'))) {
-				// Damaged: keep it aside rather than lose it silently, and start afresh.
-				fs.renameSync(this.dir, `${this.dir}.damaged-${Date.now()}`);
-			}
-			this.papers.clear();
-			this.chunks = [];
-			this.vectors = [];
-			this.dim = 0;
+	private install(c: Corpus) {
+		this.papers = new Map(c.papers.map(p=>[p.key,p]));
+		this.chunks = c.chunks;
+		this.vectors = c.vectors;
+		this.dim = c.dim;
+		this.fingerprint = c.fingerprint;
+	}
+
+	private save(c:Corpus, expected=this.head) {
+		if (this.warning && !this.papers.size || expected !== this.head) throw Error('Library unavailable or changed. Reload and retry.');
+		try {commit(this.dir,expected,c);} catch (e) {this.load(); throw e;}
+		this.head++;
+		this.install(c);
+		this.warning = undefined;
+	}
+
+	async rebuild(embedder:Embedder, signal?:AbortSignal) {
+		const expected = this.head;
+		const vectors:Float32Array[] = [];
+		for (let i=0;i<this.chunks.length;i+=BATCH) {
+			signal?.throwIfAborted();
+			const batch = this.chunks.slice(i,i+BATCH).map(c=>input(c,this.papers.get(c.paper)!.title));
+			vectors.push(...await embedder.embed(batch,signal));
 		}
-	}
-
-	/** Write all three files, each atomically (write then rename). */
-	private save(): void {
-		fs.mkdirSync(this.dir, { recursive: true });
-		const write = (name: string, data: string | Buffer) => {
-			const tmp = this.file(`${name}.tmp`);
-			fs.writeFileSync(tmp, data);
-			fs.renameSync(tmp, this.file(name));
-		};
-		const flat = new Float32Array(this.vectors.length * this.dim);
-		this.vectors.forEach((v, i) => flat.set(v, i * this.dim));
-		write('vectors.f32', Buffer.from(flat.buffer));
-		write('chunks.jsonl', this.chunks.map((c) => JSON.stringify(c)).join('\n') + (this.chunks.length ? '\n' : ''));
-		write('papers.json', JSON.stringify({ version: 1, dim: this.dim, papers: [...this.papers.values()] }, null, 1));
+		signal?.throwIfAborted();
+		this.save({papers:this.list(),chunks:this.chunks,vectors,dim:vectors[0]?.length??0,fingerprint:fingerprint(embedder)},expected);
 	}
 
 	list(): LibraryPaper[] {
@@ -217,7 +263,7 @@ export class Library {
 	}
 
 	has(paper: { arxivId?: string; doi?: string; title?: string; file?: string }): boolean {
-		return this.papers.has(paperKey(paper));
+		return this.papers.has(paperKey(paper)) || this.list().some(p=>!!paper.doi && p.doi===paper.doi.toLowerCase() || !!paper.arxivId && p.arxivId===paper.arxivId);
 	}
 
 	get size(): { papers: number; passages: number } {
@@ -236,39 +282,55 @@ export class Library {
 		onProgress: (done: number, total: number) => void = () => undefined,
 		signal?: AbortSignal,
 	): Promise<LibraryPaper> {
-		const key = paperKey(paper);
+		const expected = this.head;
+		const fp = fingerprint(embedder);
+		if (this.chunks.length && this.fingerprint !== fp) throw Error('The embedding model changed or is unknown. Run Rebuild Library Embeddings.');
+		signal?.throwIfAborted();
+		if (paper.file) checkPdf(paper.file);
+		const sourceHash = paper.file ? hash(fs.readFileSync(paper.file)) : hash(JSON.stringify(pages ?? paper.abstract ?? ''));
+		const doi = paper.doi?.trim().toLowerCase().replace(/^https?:\/\/doi\.org\//,'');
+		const arxivId = paper.arxivId?.replace(/v\d+$/,'');
+		const existing = this.list().find(p=>(doi && p.doi===doi) || (arxivId && p.arxivId===arxivId));
+		const key = existing?.key ?? (doi || arxivId ? paperKey({doi,arxivId}) : 'sha256:'+sourceHash);
+		const revisionId = hash(JSON.stringify([key,sourceHash,paper.title,paper.authors,paper.year,paper.abstract,paper.version]));
+		const rawFile = retain(this.dir,Buffer.from(JSON.stringify({pages,abstract:paper.abstract})),'json');
 		const header = `${paper.title}\n${paper.authors.map(displayName).join(', ')} (${paper.year || 'n.d.'})`;
 		const passages = pages && pages.some((p) => p.trim()) ? chunkPages(pages) : [];
+		if (!passages.length && !paper.abstract?.trim()) throw Error('No readable text. Scanned PDFs require OCR or an abstract.');
 		const text: 'pdf' | 'abstract' = passages.length > 0 ? 'pdf' : 'abstract';
 		// Always index the title and abstract as their own passage.
 		const chunks: Chunk[] = [
 			{ paper: key, text: `${header}\n\n${paper.abstract ?? ''}`.trim() },
 			...passages.map((p) => ({ paper: key, page: p.page, text: p.text })),
 		];
-		const vectors: Float32Array[] = [];
-		for (let i = 0; i < chunks.length; i += BATCH) {
-			// The title goes with every passage, so a passage is found with its paper's subject.
-			const batch = chunks.slice(i, i + BATCH).map((c, j) => (i + j === 0 ? c.text : `${paper.title}\n${c.text}`));
-			vectors.push(...(await embedder.embed(batch, signal)));
-			onProgress(Math.min(i + BATCH, chunks.length), chunks.length);
+		chunks.forEach((c,i)=>Object.assign(c,{revisionId,id:hash(revisionId+':'+i+':'+c.text),kind:c.page?'pdf':paper.abstract?'abstract':'metadata',extractionVersion:'page-window-v2'}));
+		const cache = new Map(this.chunks.map((c,i)=>[input(c,this.papers.get(c.paper)!.title),this.vectors[i]]));
+		const texts = chunks.map(c=>input(c,paper.title));
+		const missing = [...new Set(texts.filter(t=>!cache.has(t)))];
+		for (let i = 0; i < missing.length; i += BATCH) {
+			signal?.throwIfAborted();
+			const batch = missing.slice(i,i+BATCH);
+			const result = await embedder.embed(batch,signal);
+			if (result.length !== batch.length) throw Error('Unexpected embedding count');
+			batch.forEach((t,j)=>cache.set(t,result[j]));
+			onProgress(Math.min(i+BATCH,missing.length),missing.length);
 		}
+		signal?.throwIfAborted();
+		const vectors = texts.map(t=>cache.get(t)!);
 		if (vectors.length !== chunks.length || vectors.some((v) => v.length !== vectors[0].length)) {
 			throw new Error('the embedding model returned the wrong number of vectors');
 		}
 		if (this.dim && vectors[0].length !== this.dim) {
 			throw new Error(`the embedding model changed (${vectors[0].length} dimensions, the library has ${this.dim}); rebuild the library`);
 		}
-		this.removeChunks(key);
-		this.dim = vectors[0].length;
-		this.chunks.push(...chunks);
-		this.vectors.push(...vectors);
 		const entry: LibraryPaper = {
+			sourceHash, revisionId, rawFile, version:paper.version,
 			key,
 			title: paper.title,
 			authors: paper.authors,
 			year: paper.year,
-			arxivId: paper.arxivId,
-			doi: paper.doi,
+			arxivId: arxivId ?? existing?.arxivId,
+			doi: doi ?? existing?.doi,
 			journal: paper.journal,
 			texkey: paper.texkey,
 			url: paper.url,
@@ -278,23 +340,19 @@ export class Library {
 			added: new Date().toISOString(),
 			file: paper.file,
 		};
-		this.papers.set(key, entry);
-		this.save();
+		const rest = this.without(key);
+		this.save({papers:[...rest.papers,entry],chunks:rest.chunks.concat(chunks),vectors:rest.vectors.concat(vectors),dim:vectors[0].length,fingerprint:fp},expected);
 		return entry;
 	}
 
-	private removeChunks(key: string): void {
-		const keep = this.chunks.map((c) => c.paper !== key);
-		this.chunks = this.chunks.filter((_, i) => keep[i]);
-		this.vectors = this.vectors.filter((_, i) => keep[i]);
+	private without(key:string): Corpus {
+		return {papers:this.list().filter(p=>p.key!==key), chunks:this.chunks.filter(c=>c.paper!==key),
+			vectors:this.vectors.filter((_,i)=>this.chunks[i].paper!==key), dim:this.dim, fingerprint:this.fingerprint};
 	}
 
-	remove(key: string): boolean {
-		if (!this.papers.delete(key)) {
-			return false;
-		}
-		this.removeChunks(key);
-		this.save();
+	remove(key:string) {
+		if (!this.papers.has(key)) return false;
+		this.save(this.without(key));
 		return true;
 	}
 
@@ -306,7 +364,9 @@ export class Library {
 		if (this.chunks.length === 0) {
 			return [];
 		}
+		if (this.fingerprint !== fingerprint(embedder)) throw Error('Rebuild Library Embeddings');
 		const [q] = await embedder.embed([embeddingQuery(question)]);
+		norm(q,this.dim);
 		const allowed = options.papers ? new Set(options.papers) : undefined;
 		const scored: { i: number; score: number }[] = [];
 		for (let i = 0; i < this.vectors.length; i++) {

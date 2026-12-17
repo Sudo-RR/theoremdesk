@@ -355,7 +355,7 @@ export class LlamaServer {
 	}
 
 	client(): OpenAiClient {
-		return new OpenAiClient(`${this.url}/v1`, this.apiKey, this.model.name, true);
+		return new OpenAiClient(`${this.url}/v1`, this.apiKey, this.model.name, true, this.model.file + ':' + (this.model.download?.sha256 ?? this.model.name));
 	}
 
 	stop(): void {
@@ -410,6 +410,7 @@ export class OpenAiClient {
 		readonly model: string,
 		/** A local llama-server, which accepts llama.cpp's extra options. */
 		readonly local = false,
+		readonly fingerprint?: string,
 	) {}
 
 	private body(messages: ChatMessage[], options: ChatOptions): Record<string, unknown> {

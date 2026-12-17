@@ -185,6 +185,11 @@
 				"icon": "$(comment-discussion)"
 			},
 			{
+				"command": "theoremdesk.library.rebuild",
+				"title": "Rebuild Library Embeddings",
+				"category": "TheoremDesk"
+			},
+			{
 				"command": "theoremdesk.library.search",
 				"title": "Search the Library...",
 				"category": "TheoremDesk",
