@@ -5,6 +5,7 @@
 // tested with plain Node.
 //
 // See corpus.ts for atomic generation storage.
+import { Index, SearchOptions } from './retrieval';
 import { commit, recover, hash, norm, Corpus } from './corpus';
 import { execFile } from 'child_process';
 import * as fs from 'fs';
@@ -54,6 +55,8 @@ export interface Chunk {
 }
 
 export interface SearchHit {
+	dense?: {rank:number;score:number};
+	lexical?: {rank:number;score:number};
 	paper: LibraryPaper;
 	chunk: Chunk;
 	score: number;
@@ -214,6 +217,7 @@ export class Library {
 		this.load();
 	}
 
+	private index?:Index;
 	private head = 0;
 	private fingerprint = '';
 	warning?: string;
@@ -227,6 +231,7 @@ export class Library {
 	}
 
 	private install(c: Corpus) {
+		this.index=undefined;
 		this.papers = new Map(c.papers.map(p=>[p.key,p]));
 		this.chunks = c.chunks;
 		this.vectors = c.vectors;
@@ -360,12 +365,19 @@ export class Library {
 	 * The passages closest in meaning to the question, at most `perPaper`
 	 * from any one paper so a single long paper doesn't crowd out the rest.
 	 */
-	async search(question: string, embedder: Embedder, options: { limit?: number; perPaper?: number; papers?: string[]; relative?: number } = {}): Promise<SearchHit[]> {
-		if (this.chunks.length === 0) {
-			return [];
+	async search(question: string, embedder: Embedder | undefined, options: SearchOptions = {}): Promise<SearchHit[]> {
+		if (!this.chunks.length || !question.trim() || options.papers?.length===0) return [];
+		const mode=options.mode ?? 'legacy';
+		const index=this.index??=new Index(this.papers,this.chunks,this.vectors);
+		let q:Float32Array|undefined;
+		if (mode!=='lexical' && embedder && this.fingerprint===fingerprint(embedder)) {
+			try { [q]=await embedder.embed([embeddingQuery(question)],options.signal); }
+			catch(e) { if(options.mode==='legacy' || options.mode==='dense') throw e; }
 		}
-		if (this.fingerprint !== fingerprint(embedder)) throw Error('Rebuild Library Embeddings');
-		const [q] = await embedder.embed([embeddingQuery(question)]);
+		options.signal?.throwIfAborted();
+		if(!q && (options.mode==='legacy'||options.mode==='dense')) throw Error('Rebuild Library Embeddings');
+		const identifier=/^(?:arxiv:|doi:|https?:\/\/|10\.\d{4,9}\/|\d{4}\.\d{4,5}|[a-z.-]+\/\d{7})/i.test(question.trim());
+		if(mode!=='legacy' || !q || identifier) return index.rank(question,q,options);
 		norm(q,this.dim);
 		const allowed = options.papers ? new Set(options.papers) : undefined;
 		const scored: { i: number; score: number }[] = [];

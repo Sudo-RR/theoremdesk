@@ -258,10 +258,10 @@ export class LibraryView implements vscode.TreeDataProvider<Item>, vscode.Dispos
 			return;
 		}
 		const hits = await vscode.window.withProgress({ location: { viewId: 'theoremdesk.library' } }, async () =>
-			this.library.search(query, await this.ai.client('embedding'), { limit: 15 }),
+			this.library.search(query, await this.ai.client('embedding').catch(()=>undefined), { limit: 15 }),
 		);
 		const pick = await vscode.window.showQuickPick(
-			hits.map((h) => ({ label: h.paper.title, description: `${pageLabel(h)} · ${h.score.toFixed(2)}`, detail: h.chunk.text.replace(/\s+/g, ' ').slice(0, 300), h })),
+			hits.map((h) => ({ label: h.paper.title, description: `${pageLabel(h)} · ${[h.dense?'dense':'',h.lexical?'lexical':''].filter(Boolean).join(' + ')}`, detail: h.chunk.text.replace(/\s+/g, ' ').slice(0, 300), h })),
 			{ title: `Passages about "${query}"`, matchOnDetail: true },
 		);
 		if (pick) {

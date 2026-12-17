@@ -46,3 +46,20 @@ Pending live preview navigation, error recovery across editor restarts, font mat
 Account library/generation-N contains immutable metadata, chunk lines and float32 rows. A writer validates counts and nonzero finite vectors, flushes data and a SHA-256 manifest, then renames its private stage into the next number. A competing writer fails and reloads instead of overwriting. Readers validate the latest complete snapshot and retry older ones on corruption. The root v1 files stay intact. Use Rebuild Library Embeddings for unknown v1 or changed model pins. Exact input reuse applies within a compatible generation. The fingerprint records model file/pin, query instruction and preprocessing, with dimension stored separately.
 
 Raw pages and managed PDFs live under sources by content hash. Replacements keep older evidence in prior generations. Removal unlists a paper, so historical files still occupy space and contain private data. No automatic pruning yet. Back up account data before maintenance. Checksums detect accidental corruption and do not authenticate hostile local writers. Large synchronous snapshot writes and power-loss durability still need stress testing. PDF fetch permits a limited HTTPS host list without redirects, 64 MiB, 30 seconds. Use an authorised local download for other hosts. pypdf runs isolated with time and output bounds but no OS sandbox. Scans and complex equations need visual review.
+
+## Retrieval experiment
+
+The default retains legacy dense ranking on measured quality. Lexical fallback works without compatible embeddings. SearchOptions also exposes dense cosine, BM25 (k1 1.2, b 0.75) and hybrid. Hybrid fuses 40 candidates per channel by sum of weight/(60+rank), unit weights, cap three per work, exact-text and same-page overlap suppression. Scores describe ordering only. Technical tokens retain sl(2), AdS/CFT and equation numbers. Scope applies to candidates before fusion.
+
+Run node scripts/measure.js TOOLS_DIRECTORY MODEL_DIRECTORY after compiling. Uses existing verified Qwen3-Embedding-0.6B Q8_0 and llama.cpp CPU. See test/fixtures/windows-cpu.json for pin, hardware, timings, per-query rank and ordered-result hashes. scripts/research_fixture.js contains 25 original synthetic one-page notes, two questions per page, plus 10 negatives. Query IDs 0–29 and 50–54 are development. IDs 30–49 and 55–59 are held out. Each positive has one gold document number and physical page 1. Negatives are excluded from ranking metrics. No answer evaluation inferred. Windows ingestion took 12.032 s. Retrieval uses cached query embeddings.
+
+| Mode | Held MRR@10 | Passage recall and hit@10 | Binary nDCG@10 |
+|---|---:|---:|---:|
+| Legacy | 1 | 1 | 1 |
+| Lexical | .800 | .850 | .813 |
+| Cosine | 1 | 1 | 1 |
+| Hybrid | .975 | 1 | .982 |
+
+Hybrid misses the non-regression gate. No tuning on these results. The miniature synthetic-vector regression is separately reproducible with node scripts/evaluate.js MODE. Its MRR rises from .661 to 1 with hybrid. Neither dataset supports scientific conclusions. Collect licensed sources and hash-pinned page judgments, abstract and comparison questions, graded relevance, human support labels and abstention results before claiming research quality.
+
+Run node scripts/scale.js 10000 and repeat with 100000. Windows Core Ultra 7 155U, synthetic 1024-dimensional one-hot vectors, short passages, hybrid, 20 warm requests excluding embedding. Cold 165/1128 ms, warm p50 17.6/142.1 ms, p95 28.1/253.0 ms and Node RSS 154/784 MB respectively. Real full-length passages and macOS remain unmeasured.

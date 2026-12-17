@@ -240,3 +240,24 @@ test('stable passage IDs, distinct file bytes and incremental embedding reuse',a
 	assert.equal(hit.chunk.id.length,64);
 	await assert.rejects(L.downloadPdf('http://127.0.0.1'),/local copy/);
 });
+
+test('frozen dense ranking, math tokens and hybrid metrics',async()=>{
+	const evaluate=require('../scripts/evaluate');
+	assert.deepEqual(await evaluate('legacy'),require('./fixtures/legacy.json'));
+	assert.equal((await evaluate('hybrid')).recall,1);
+	assert.deepEqual(require('../out/retrieval').tokens('QSC KdV AdS/CFT sl(2) TBA (2.7)'),['qsc','kdv','ads/cft','sl(2)','tba','2.7']);
+});
+
+test('hybrid ranks explain fusion, exact scope is closed and offline fallback is lexical',async t=>{
+	const dir=tmp(), lib=new L.Library(dir), e=fakeEmbedder();
+	t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+	await lib.add(attention,undefined,e);
+	await lib.add(pendulum,pendulumPages,e);
+	const [hit]=await lib.search('rotation',e,{mode:'hybrid'});
+	assert.equal(hit.score,1/(60+hit.dense.rank)+1/(60+hit.lexical.rank));
+	assert.deepEqual(await lib.search('rotation',e,{papers:[]}),[]);
+	assert.deepEqual(await lib.search('1706.03762',e,{papers:[L.paperKey(pendulum)]}),[]);
+	assert.equal((await lib.search('arxiv:1706.03762',undefined))[0].paper.key,L.paperKey(attention));
+	assert.equal((await lib.search('rotation',{embed:async()=>{throw Error()}}))[0].chunk.page,1);
+	await assert.rejects(lib.search('x',{embed:async()=>[Float32Array.of(0)]}),/Invalid/);
+});
