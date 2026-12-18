@@ -64,6 +64,8 @@ Hybrid misses the non-regression gate. No tuning on these results. The miniature
 
 Run node scripts/scale.js 10000 and repeat with 100000. Windows Core Ultra 7 155U, synthetic 1024-dimensional one-hot vectors, short passages, hybrid, 20 warm requests excluding embedding. Cold 165/1128 ms, warm p50 17.6/142.1 ms, p95 28.1/253.0 ms and Node RSS 154/784 MB respectively. Real full-length passages and macOS remain unmeasured.
 
+See the [pinned paper evaluation](PAPER_BENCHMARK.md) for a second comparison on real excerpts, including answer timeouts and the human review protocol.
+
 ## Inspect and cite
 
 Place the cursor in a trusted local manuscript. Search Library or Ask Library → choose all, selected papers or matching bibliography identifiers → select retrieval mode. Lexical search skips model startup. Ask uses local chat. Select a source for the extracted snippet, source kind and physical PDF page. Page fragments depend on the OS viewer. For records with an identifier, choose Propose Citation, select an existing project bibliography and review both diffs. Changes remain in the editor for save or undo. Local PDFs without identifiers need metadata matching first. Source text is untrusted. No active Markdown in the answer, no chat tools in Ask Library. General agent library search is local only. Remote agent turns require explicit approval, including history and tool outputs. Start a fresh chat to avoid sharing previous results.
