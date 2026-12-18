@@ -293,4 +293,10 @@ See [GCC's library ABI history](https://gcc.gnu.org/onlinedocs/libstdc%2B%2B/man
 
 See [Apple Silicon qualification](MAC_BETA.md) for the isolated local command, hardware checklist and feedback plan. The [integrated unsigned CI build](https://github.com/Sudo-RR/theoremdesk/actions/runs/50186812709) targets c0fa4d2. The prior d9d60e0 receipt does not qualify a new DMG. CI artifacts have short retention. Match the exact revision and digest before use.
 
+### Internal build receipt, 18 December 2026
+
+`TheoremDesk-darwin-arm64-1.143.17939-preview-c0fa4d2.dmg`, 2,093,909,611 bytes. The downloaded image matched SHA-256 `8f9c02416b87fdbb66bb289fc527bb6bf6fb2324611d956aab3dcbe1af37399e`. This digest covers the DMG itself. The [initial mounted run](https://github.com/Sudo-RR/theoremdesk/actions/runs/50286690416) passed integrity verification, startup, refusal of an incomplete model pack and 17/17 editor workflow checks. Its separate LaTeX step failed. These checks use no model weights.
+
+The image predates the concurrent source publication fix in 6f9b470. Rebuild and repeat mounted and device checks before promoting any newer commit. The current local harness loads template assets and the snapshot implementation from the mounted image. Keep the harness revision with the image digest.
+
 [Developer ID preparation](MAC_SIGNING.md) is disabled. The verification-only script checks a future signed artifact. Its shell syntax and unsupported-host refusal were exercised on Windows. Apple signing, notarization, stapling, quarantine, ordinary Finder launch and distribution remain pending owner approval and hardware. No secret or automatic release flow was added.

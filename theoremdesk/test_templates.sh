@@ -16,7 +16,7 @@ TD_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
 TEXBIN="${1:?usage: test_templates.sh <TeX bin dir> <python> [template ...]}"
 PY="${2:?usage: test_templates.sh <TeX bin dir> <python> [template ...]}"
 shift 2
-TEMPLATES="${TD_DIR}/extensions/theoremdesk-core/latex-templates"
+TEMPLATES="${TD_TEMPLATE_ROOT:-${TD_DIR}/extensions/theoremdesk-core/latex-templates}"
 export PATH="${TEXBIN%/}:${PATH}"
 
 if [[ $# -gt 0 ]]; then

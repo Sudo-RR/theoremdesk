@@ -254,3 +254,29 @@ The existing-source regression reproduced a second failure in the old Electron m
 Windows x64 local TinyTeX-1 v2026.11 compiled 22/22 first-party templates, also checked through the updated compiler. Five of six additional clean/repeat probes passed. The missing biblatex/Biber case failed. See [timings and research benchmarks](BETA.md). Windows run_app.ps1 with -Mode latex -StaleCache and the development extension on the existing branded binary passed six original checks and 10/10 after expansion. The editor briefly reported unresponsive during initialisation and the source checkout lacked its sibling packaged theme. The first expanded test compared CRLF to LF in the bibliography. Rechecking after newline normalisation confirmed both diffs, edit and manuscript undo. Approval is simulated.
 
 Windows node theoremdesk/tests/research_smoke.js VSCode-win32-x64/resources theoremdesk/.cache/tools theoremdesk/extensions/theoremdesk-core passed with real CPU inference on a locally generated synthetic PDF. 1024 dimensions, 2348 ms embedding stage, 16744 ms chat stage including server startup, cited page 1, BibTeX resolution and last-good-PDF recovery. Model SHA-256 values were 06507c7b42688469c4e7298b0a1e16deff06caf291cf0a5b278c308249c3e439 and 03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8. This checks the source extension against actual Windows tools. No Mac inference, human citation evaluation, or live Overleaf login is implied. [Local Mac protocol](MAC_BETA.md).
+
+## Follow-up verification on 18 December 2026
+
+The [paper evaluation at bd884cf](PAPER_BENCHMARK.md) records four retrieval modes over 50 public paper excerpts and an 18-question CPU answer sample. The timed-out request is retained. Run `node --test theoremdesk/tests/papers.test.js` to check the manifest and results offline. Both checks passed locally. The core suite now passes 228/228 on Windows, including concurrent publication and failed writes. Publishing new source files requires hard-link support from 6f9b470 onward.
+
+### Linux compiler coverage
+
+Ubuntu 24.04 on WSL x86_64, Node 24.18.0, using the compiled extension at 3bee6cb. Stock TinyTeX-1 v2026.11 passed four cases. Beamer and biblatex were missing. For the second run, a fresh temporary extraction used a private HOME with its TeX binary directory first on PATH. Only that copy received packages, with signature verification. The installed application and shipping package policy were unchanged. CTAN changes over time. Recorded revisions for Beamer, PGF, biblatex and Biber were 80053, 79866, 81371 and 81398.
+
+```sh
+# Use only a disposable TinyTeX copy. TEXBIN points inside that copy.
+"$TEXBIN/tlmgr" --verify-repo=all --repository https://mirror.ctan.org/systems/texlive/tlnet update --self
+"$TEXBIN/tlmgr" --verify-repo=all --repository https://mirror.ctan.org/systems/texlive/tlnet install beamer pgf biblatex biber
+node theoremdesk/extensions/theoremdesk-core/scripts/qualify_tex.js "$TEXBIN"
+```
+
+| Case | Stock clean / warm ms | With packages clean / warm ms |
+|---|---:|---:|
+| Multi-file pdfLaTeX | 469 / 367 | 121 / 123 |
+| BibTeX | 564 / 566 | 223 / 187 |
+| Biber | failed | 1775 / 1769 |
+| XeLaTeX | 1157 / 772 | 492 / 440 |
+| LuaLaTeX | 1731 / 1378 | 1292 / 1024 |
+| Beamer with TikZ | failed | 1215 / 1013 |
+
+All twelve builds in the expanded environment produced SyncTeX. The probes use filenames with spaces in a Unicode directory and check compiler output for unresolved references and missing characters. This measures compiler compatibility only. The environments and cache state differ, so timings cannot establish a speedup.

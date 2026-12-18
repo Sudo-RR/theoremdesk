@@ -69,10 +69,16 @@ def main():
                 for n in (1, 2):
                     run('bootstrap '+str(n), 'node', TESTS/'first_launch.js', core/'out', res, home/'data')
                 run('scientific Python', python, '-I', '-c', 'import numpy, scipy, jupyter_core, pypdf')
+                env['TD_TEMPLATE_ROOT'] = str(core/'latex-templates')
                 templates = run('built-ins', 'bash', TESTS.parent/'test_templates.sh', tex, python)
                 if templates.count(' compiles') < 22:
                     raise ValueError()
-                run('snapshots', python, '-B', TESTS.parent/'extensions/theoremdesk-core/scripts/test_snapshots.py')
+                receipt['templates'] = templates.count(' compiles')
+                # Use current tests against the candidate implementation, even on an older image.
+                run('snapshots', python, '-I', '-B', '-c',
+                    "import sys, runpy; sys.path.insert(0, sys.argv.pop(1)); "
+                    "runpy.run_path(sys.argv.pop(1), run_name='__main__')",
+                    core/'scripts', TESTS.parent/'extensions/theoremdesk-core/scripts/test_snapshots.py')
                 for mode, minimum in [('workflow', 17), ('latex', 10)]:
                     result = home/(mode+'.json')
                     env['TD_APP_TEST_OUT'] = str(result)
