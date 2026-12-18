@@ -79,7 +79,17 @@ jobs:
           mkdir -p "$mount"
           hdiutil attach -readonly -nobrowse -mountpoint "$mount" "$dmg"
           trap 'hdiutil detach "$mount"' EXIT
-          bash theoremdesk/tests/run_app.sh "$mount" latex
+          export TMPDIR="$(cd "$RUNNER_TEMP" && pwd -P)/"
+          bash theoremdesk/tests/run_app.sh "$mount" latex || {
+            node - <<'NODE'
+          const fs = require('node:fs');
+          if (fs.existsSync(process.env.TD_APP_TEST_OUT)) {
+            const receipt = JSON.parse(fs.readFileSync(process.env.TD_APP_TEST_OUT,'utf8'));
+            for (const step of receipt.steps) console.log(step.name, step.ok, step.ok ? '' : JSON.stringify(step.detail).slice(0,1800));
+          }
+          NODE
+            exit 1
+          }
           node - <<'NODE'
           const r = JSON.parse(require('node:fs').readFileSync(process.env.TD_APP_TEST_OUT, 'utf8'));
           if (r.stage !== 'finished' || r.steps.length < 10 || r.steps.some(s => !s.ok)) throw Error('Mounted LaTeX checks failed');
