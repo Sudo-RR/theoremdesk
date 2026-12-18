@@ -280,3 +280,6 @@ node theoremdesk/extensions/theoremdesk-core/scripts/qualify_tex.js "$TEXBIN"
 | Beamer with TikZ | failed | 1215 / 1013 |
 
 All twelve builds in the expanded environment produced SyncTeX. The probes use filenames with spaces in a Unicode directory and check compiler output for unresolved references and missing characters. This measures compiler compatibility only. The environments and cache state differ, so timings cannot establish a speedup.
+The [6c1bf33 matrix](https://github.com/Sudo-RR/theoremdesk/actions/runs/50289575763) passed on Windows, Ubuntu and Apple Silicon macOS with 228 core tests per platform. The macOS packaging suite passed 22 checks, seven snapshot tests and six read-only audit tests. The template harness also passed 22/22 locally on Windows with an explicit template root.
+
+The subsequent export collision test interposes a competing file creation immediately before publication. The expanded snapshot suite passed 8/8 under Ubuntu 24.04 and seven with one symlink privilege skip locally on Windows. ZIP publication on macOS and Linux requires a destination filesystem with hard links. Export to a local filesystem and copy the completed ZIP if a removable destination lacks them.

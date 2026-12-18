@@ -114,6 +114,26 @@ class Templates(unittest.TestCase):
             self.assertEqual({n for n in z.namelist() if not n.endswith("/")},
                              {"entry.tex", "fig/plot.pdf", "refs.bib", "LICENSE", "local.sty", "font.otf"})
 
+    def test_export_collision(self):
+        from unittest.mock import patch
+        import os
+        src = self.root / "project"
+        src.mkdir()
+        (src / "main.tex").write_text("test")
+        archive = self.root / "export.zip"
+        digest = run(self.home, "inspect", source=src)["digest"]
+        publish = os.rename if os.name == "nt" else os.link
+
+        def compete(source, target, *args, **kwargs):
+            if Path(target) == archive:
+                archive.write_bytes(b"another export")
+            return publish(source, target, *args, **kwargs)
+
+        with patch.object(os, publish.__name__, compete):
+            with self.assertRaises(FileExistsError):
+                run(self.home, "zip", source=src, dest=archive, digest=digest)
+        self.assertEqual(archive.read_bytes(), b"another export")
+
     def test_link(self):
         project = self.root / "source"
         project.mkdir()

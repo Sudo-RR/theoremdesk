@@ -122,7 +122,12 @@ def run(home, action, **args):
             require(info["digest"] == args["digest"])
             archive = shutil.make_archive(str(Path(tmp)/"source"), "zip", tree)
             require(not dest.exists())
-            Path(archive).rename(dest)
+            # POSIX rename can overwrite a file created since the last check.
+            # Both paths share a volume. Publish only if the name is still free.
+            if os.name == "nt":
+                Path(archive).rename(dest)
+            else:
+                os.link(archive, dest)
         return info
     if action == "list":
         return [run(home, "read", id=p.name) for p in home.iterdir() if re.fullmatch("[a-f0-9]{32}", p.name)]
