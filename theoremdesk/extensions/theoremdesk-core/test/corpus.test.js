@@ -40,7 +40,7 @@ test('independent extension hosts cannot publish mixed or lost updates',async t=
   return answer;
  }));
  assert.equal(outcomes.filter(x=>x==='saved').length,1);
- assert.ok(outcomes.some(x=>x.includes('another window')));
+ assert.ok(outcomes.some(x=>x.includes('another window')),JSON.stringify(outcomes));
  const read=new Library(dir);
  assert.equal(read.list()[0].doi,'10.1000/'+writers[outcomes.indexOf('saved')].name);
  assert.equal(read.size.passages,1);
@@ -90,4 +90,23 @@ test('oversized PDF, bad magic, redirects and scans do not produce evidence',asy
  const lib=new Library(dir);
  await assert.rejects(lib.add({...paper,abstract:''},[''],model),/OCR/);
  assert.equal(lib.size.papers,0);
+});
+
+test('concurrent publication of identical raw bytes does not replace an open source', t=>{
+ const {retain}=require('../out/library');
+ const dir=directory(t), bytes=Buffer.from('same revision');
+ const original=fs.linkSync;
+ let winningFile;
+ try {
+  fs.linkSync=(from,to)=>{
+   fs.writeFileSync(to,bytes,{flag:'wx'});
+   winningFile=fs.statSync(to).ino;
+   original(from,to);
+  };
+  const target=retain(dir,bytes,'json');
+  assert.equal(fs.statSync(target).ino,winningFile);
+  assert.deepEqual(fs.readFileSync(target),bytes);
+  fs.writeFileSync(target,'changed');
+  assert.throws(()=>retain(dir,bytes,'json'),/checksum/);
+ } finally {fs.linkSync=original;}
 });

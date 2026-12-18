@@ -196,15 +196,22 @@ function input(c: Chunk, title:string) { return c.page ? title+'\n'+c.text : c.t
 export function retain(dir:string, data:Buffer, ext: 'pdf'|'json') {
 	const root = path.join(dir,'sources');
 	fs.mkdirSync(root,{recursive:true});
-	const target = path.join(root, hash(data)+'.'+ext);
+	if (!fs.lstatSync(root).isDirectory()) throw Error('Unsafe library source directory');
+	const digest = hash(data);
+	const target = path.join(root, digest+'.'+ext);
 	if (!fs.existsSync(target)) {
 		const stage = fs.mkdtempSync(path.join(root,'.tmp-'));
 		try {
 			fs.writeFileSync(path.join(stage,'data'),data);
-			fs.renameSync(path.join(stage,'data'),target);
+			// Publish without replacing a file another host may already be reading.
+			try {
+				fs.linkSync(path.join(stage,'data'),target);
+			} catch (error) {
+				if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+			}
 		} finally { fs.rmSync(stage,{recursive:true,force:true}); }
 	}
-	if (hash(fs.readFileSync(target)) !== hash(data)) throw Error('Source checksum mismatch');
+	if (!fs.lstatSync(target).isFile() || hash(fs.readFileSync(target)) !== digest) throw Error('Source checksum mismatch');
 	return target;
 }
 
