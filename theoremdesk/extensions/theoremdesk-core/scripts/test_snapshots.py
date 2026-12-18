@@ -60,6 +60,60 @@ class Templates(unittest.TestCase):
             with self.assertRaises(ValueError, msg=name):
                 run(self.home, "inspect", source=archive)
 
+    def test_cancel_changed_and_destination_collision(self):
+        src = self.root / "source"
+        src.mkdir()
+        main = src / "nested-root.tex"
+        main.write_text("initial")
+        info = run(self.home, "inspect", source=src)
+        # Cancel between inspect and confirmation. No pending import exists.
+        self.assertEqual(list(self.home.iterdir()), [])
+        args = dict(source=src, digest=info["digest"], label="Test", main=main.name,
+                    category="Conference", origin="local", licence="Personal only")
+        main.write_text("changed")
+        with self.assertRaises(ValueError):
+            run(self.home, "save", **args)
+        self.assertEqual(list(self.home.iterdir()), [])
+        main.write_text("initial")
+        uid = run(self.home, "save", **args)["id"]
+        run(self.home, "rename", id=uid, label="After restart")
+        saved = run(self.home, "list")[0]
+        self.assertEqual(saved["label"], "After restart")
+        self.assertEqual(saved["licence"], args["licence"])
+        with self.assertRaises(ValueError):
+            run(self.home, "use", id=uid, dest=src)
+        self.assertEqual(main.read_text(), "initial")
+        (self.home / uid / "source" / main.name).write_text("tampered")
+        with self.assertRaises(ValueError):
+            run(self.home, "remove", id=uid)
+        self.assertTrue((self.home / uid).is_dir())
+
+    def test_malformed_archive_and_expansion_limit(self):
+        archive = self.root / "broken.zip"
+        archive.write_bytes(b"PK Invalid")
+        with self.assertRaises(zipfile.BadZipFile):
+            run(self.home, "inspect", source=archive)
+        with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as z:
+            z.writestr("main.tex", "A" * 500_000)
+        with self.assertRaises(ValueError):
+            run(self.home, "inspect", source=archive)
+
+    def test_private_files_stay_out_of_export(self):
+        src = self.root / "project"
+        src.mkdir()
+        for name in ("entry.tex", ".env", ".latexmkrc", "token.txt", "password.csv",
+                     ".git/config", ".vscode/tasks.json", "models/notes.txt", "notebook.ipynb",
+                     "fig/plot.pdf", "refs.bib", "LICENSE", "local.sty", "font.otf"):
+            file = src / name
+            file.parent.mkdir(parents=True, exist_ok=True)
+            file.write_bytes(b"example")
+        info = run(self.home, "inspect", source=src)
+        archive = self.root / "export.zip"
+        run(self.home, "zip", source=src, dest=archive, digest=info["digest"])
+        with zipfile.ZipFile(archive) as z:
+            self.assertEqual({n for n in z.namelist() if not n.endswith("/")},
+                             {"entry.tex", "fig/plot.pdf", "refs.bib", "LICENSE", "local.sty", "font.otf"})
+
     def test_link(self):
         project = self.root / "source"
         project.mkdir()
