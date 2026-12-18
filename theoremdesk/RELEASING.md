@@ -288,3 +288,9 @@ The Linux AI runtime's ELF requirements include GLIBC 2.34 and GLIBCXX 3.4.30.
 The package metadata declares those requirements, including Debian's GCC 12
 runtime floor, rather than relying only on the editor's dependency scanner.
 See [GCC's library ABI history](https://gcc.gnu.org/onlinedocs/libstdc%2B%2B/manual/abi.html).
+
+## Research beta distribution gate
+
+See [Apple Silicon qualification](MAC_BETA.md) for the isolated local command, hardware checklist and feedback plan. The [integrated unsigned CI build](https://github.com/Sudo-RR/theoremdesk/actions/runs/50186812709) targets c0fa4d2. The prior d9d60e0 receipt does not qualify a new DMG. CI artifacts have short retention. Match the exact revision and digest before use.
+
+[Developer ID preparation](MAC_SIGNING.md) is disabled. The verification-only script checks a future signed artifact. Its shell syntax and unsupported-host refusal were exercised on Windows. Apple signing, notarization, stapling, quarantine, ordinary Finder launch and distribution remain pending owner approval and hardware. No secret or automatic release flow was added.

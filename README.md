@@ -4,6 +4,7 @@ A mathematics and physics workspace built on the VSCodium editor, with Lean, LaT
 
 Create research projects, work with papers and notes, generate figures, and draft manuscripts through stages you can review and resume. Edits and generated claims remain available for author review. The bundled toolchains and checksum-pinned AI models support offline work.
 
+- [Research beta](theoremdesk/BETA.md) covers local evidence search, reviewed citations, personal LaTeX templates and optional Overleaf Workshop. See the [Apple Silicon test guide](theoremdesk/MAC_BETA.md) for unsigned preview limits.
 - [Using TheoremDesk](theoremdesk/README.md) — setup, projects and drafting.
 - [Preview builds and packaging](theoremdesk/RELEASING.md) — artifact hashes, build commands and platform limits.
 - [Validation and remaining work](theoremdesk/TESTING.md) — actual test results and release gaps.
